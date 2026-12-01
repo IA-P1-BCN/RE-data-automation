@@ -1,0 +1,19 @@
+# Credenciales
+.env
+
+# Entorno virtual
+venv/
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Datos crudos de Kaggle (pesados)
+kaggle/
+
+# CSV generados por el ETL
+output/*.csv
+
+# Mac
+.DS_Store
