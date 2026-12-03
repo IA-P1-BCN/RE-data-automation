@@ -49,7 +49,7 @@ def ejecutar_etl():
         # TODO (#9): validar el grano aquí, ANTES de guardar el CSV
 
         ruta_csv = guardar_csv(df, nombre)
-        print(f"  ✔ {nombre}: {len(df):,} filas → {ruta_csv.relative_to(RAIZ)}")
+        print(f"  OK {nombre}: {len(df):,} filas -> {ruta_csv.relative_to(RAIZ)}")
         resultados[nombre] = df
 
     return resultados
