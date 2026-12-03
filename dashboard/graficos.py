@@ -1,7 +1,8 @@
 import pandas as pd
 import plotly.express as px
 
-COLOR_PRINCIPAL = "#1f3a68"  # azul marino
+COLOR_PRINCIPAL = "#012169"  # azul de la bandera de Brasil (estados)
+COLOR_SECUNDARIO = "#1b7f79" # verde azulado (ciudades)
 COLOR_OTROS = "#b8bec9"      # gris: "Otros" no forma parte del ranking
 COLOR_TEXTO = "#1a1a1a"      # casi negro, para que textos y números se lean bien
 
@@ -45,7 +46,11 @@ def _estilo_barras(fig, orden, max_x, height=500):
     # Textos oscuros y un poco más grandes (títulos, ejes y etiquetas)
     fig.update_layout(font=dict(color=COLOR_TEXTO, size=14))
     fig.update_xaxes(tickfont=dict(color=COLOR_TEXTO))
-    fig.update_yaxes(tickfont=dict(color=COLOR_TEXTO))
+    # Nombres de estados/ciudades un poco más grandes
+    fig.update_yaxes(tickfont=dict(color=COLOR_TEXTO, size=16))
+    # Sin títulos de ejes: el título del gráfico ya dice qué se muestra
+    fig.update_xaxes(title=None)
+    fig.update_yaxes(title=None)
     return fig
 
 
@@ -110,5 +115,5 @@ def grafico_ingresos_ciudad(df, top=10):
         title=f"Top {top} ciudades por facturación",
         labels={"total_pagado": "Facturación (R$)", "etiqueta": "Ciudad"},
     )
-    fig.update_traces(marker_color=COLOR_PRINCIPAL)
+    fig.update_traces(marker_color=COLOR_SECUNDARIO)
     return _estilo_barras(fig, principales["etiqueta"], principales["total_pagado"].max())
