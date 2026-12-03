@@ -1,15 +1,13 @@
-import os
-import pandas as pd
-from dotenv import load_dotenv
-from sqlalchemy import create_engine
+import sys
+from pathlib import Path
 
-# Leer credenciales del archivo .env
-load_dotenv()
-url = (
-    f"mysql+mysqlconnector://{os.getenv('DB_USER')}:{os.getenv('DB_PASSWORD')}"
-    f"@{os.getenv('DB_HOST')}:{os.getenv('DB_PORT')}/{os.getenv('DB_NAME')}"
-)
-engine = create_engine(url)
+import pandas as pd
+
+# Añadir la raíz del proyecto al path para poder importar src/
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from src.config import get_engine
+
+engine = get_engine()
 
 tablas = {
     "olist_customers_dataset.csv": "customers",
