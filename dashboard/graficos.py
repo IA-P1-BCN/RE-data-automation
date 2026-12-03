@@ -21,10 +21,21 @@ NOMBRES_ESTADOS = {
 
 
 def _nombre_ciudad(ciudad):
-    """'rio de janeiro' -> 'Rio de Janeiro' (las partículas de/do/da/dos/das en minúscula)."""
-    minusculas = {"de", "do", "da", "dos", "das", "e"}
+    """'rio de janeiro' -> 'Rio de Janeiro' (las partículas de/do/da/del/d... en minúscula)."""
+    minusculas = {"de", "do", "da", "dos", "das", "del", "d", "e"}
     palabras = ciudad.split()
     return " ".join(p if (i > 0 and p in minusculas) else p.capitalize() for i, p in enumerate(palabras))
+
+
+def _grafico_vacio(titulo):
+    """Figura sin datos con un aviso, para filtros que no devuelven ningún pedido."""
+    fig = px.bar(title=titulo)
+    fig.add_annotation(text="No hay datos para este filtro", showarrow=False,
+                       font=dict(size=18, color=COLOR_TEXTO))
+    fig.update_xaxes(visible=False)
+    fig.update_yaxes(visible=False)
+    fig.update_layout(width=700, height=300, font=dict(color=COLOR_TEXTO, size=14))
+    return fig
 
 
 def _porcentaje(valores, total):
@@ -47,6 +58,8 @@ def _estilo_barras(fig, orden, max_x, height=500):
     fig.update_layout(width=700, height=height, bargap=0.15, showlegend=False)
     # Textos oscuros y un poco más grandes (títulos, ejes y etiquetas)
     fig.update_layout(font=dict(color=COLOR_TEXTO, size=14))
+    # Formato español en tooltips y ejes: coma decimal y punto de miles (R$ 1.234.567,89)
+    fig.update_layout(separators=",.")
     fig.update_xaxes(tickfont=dict(color=COLOR_TEXTO))
     # Nombres de estados/ciudades un poco más grandes
     fig.update_yaxes(tickfont=dict(color=COLOR_TEXTO, size=16))
@@ -58,6 +71,8 @@ def _estilo_barras(fig, orden, max_x, height=500):
 
 def grafico_ingresos_estado(df, top=10):
     """Barras horizontales: facturación de los `top` estados principales + 'Otros' en gris."""
+    if df.empty:
+        return _grafico_vacio("Facturación por estado")
     por_estado = (
         df.groupby("estado", as_index=False)["total_pagado"].sum()
         .sort_values("total_pagado", ascending=False)
@@ -97,6 +112,8 @@ def grafico_ingresos_estado(df, top=10):
 
 def grafico_ingresos_ciudad(df, top=10):
     """Barras horizontales: las `top` ciudades con más facturación."""
+    if df.empty:
+        return _grafico_vacio(f"Top {top} ciudades por facturación")
     # Agrupar por ciudad Y estado: hay ciudades con el mismo nombre en estados distintos
     por_ciudad = (
         df.groupby(["ciudad", "estado"], as_index=False)["total_pagado"].sum()
