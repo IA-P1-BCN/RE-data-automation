@@ -1,11 +1,13 @@
 import numpy as np
 import pandas as pd
+import streamlit as st
 import plotly.express as px
 import plotly.graph_objects as go
 
 COLOR_PRINCIPAL = "#012169"  # azul de la bandera de Brasil (estados)
 COLOR_SECUNDARIO = "#1b7f79" # verde azulado (ciudades)
-COLOR_VENDEDORES = "#c8691c" # naranja (vendedores)
+COLOR_SUAVE_AZUL = "#b3c7e6"  # azul claro (estados que no se destacan)
+COLOR_SUAVE_VERDE = "#a9d6c9" # verde suave (ciudades que no se destacan)
 COLOR_OTROS = "#b8bec9"      # gris: "Otros" no forma parte del ranking
 COLOR_TEXTO = "#1a1a1a"      # casi negro, para que textos y números se lean bien
 
@@ -35,8 +37,18 @@ def _grafico_vacio(titulo):
                        font=dict(size=18, color=COLOR_TEXTO))
     fig.update_xaxes(visible=False)
     fig.update_yaxes(visible=False)
-    fig.update_layout(width=700, height=300, font=dict(color=COLOR_TEXTO, size=14))
+    fig.update_layout(width=700, height=300, font=dict(color=COLOR_TEXTO, size=14),
+                      title_x=0.5, title_xanchor="center", title_font_size=22)
     return fig
+
+
+def _formato_reales(valor):
+    """Importe redondeado y legible: 15739137 -> 'R$ 15,7 M', 52300 -> 'R$ 52 mil'."""
+    if valor >= 1_000_000:
+        return f"R$ {valor / 1_000_000:.1f} M".replace(".", ",")
+    if valor >= 1_000:
+        return f"R$ {valor / 1_000:.0f} mil"
+    return f"R$ {valor:.0f}"
 
 
 def _porcentaje(valores, total):
@@ -49,7 +61,7 @@ def _estilo_barras(fig, orden, max_x, height=500):
     fig.update_traces(
         textposition="outside",
         texttemplate="<b>%{text}</b>",  # % en negrita
-        hovertemplate="%{y}: R$ %{x:,.2f}<extra></extra>",
+        hovertemplate="%{y}: R$ %{x:,.0f}<extra></extra>",
     )
     # El mayor arriba (Plotly dibuja la primera categoría abajo, por eso se invierte)
     fig.update_yaxes(categoryorder="array", categoryarray=list(orden)[::-1])
@@ -57,6 +69,8 @@ def _estilo_barras(fig, orden, max_x, height=500):
     fig.update_xaxes(range=[0, max_x * 1.15])
     # Gráfico estrecho, barras gruesas y sin leyenda
     fig.update_layout(width=700, height=height, bargap=0.15, showlegend=False)
+    # Título centrado
+    fig.update_layout(title_x=0.5, title_xanchor="center", title_font_size=22)
     # Textos oscuros y un poco más grandes (títulos, ejes y etiquetas)
     fig.update_layout(font=dict(color=COLOR_TEXTO, size=14))
     # Formato español en tooltips y ejes: coma decimal y punto de miles (R$ 1.234.567,89)
@@ -95,7 +109,18 @@ def grafico_ingresos_estado(df, top=10):
         })
         principales = pd.concat([principales, otros], ignore_index=True)
 
-    principales["porcentaje"] = _porcentaje(principales["total_pagado"], por_estado["total_pagado"].sum())
+    total = por_estado["total_pagado"].sum()
+    principales["porcentaje"] = _porcentaje(principales["total_pagado"], total)
+
+    # Título con la conclusión (se recalcula con los filtros)
+    sigla_top = por_estado["estado"].iloc[0]
+    pct_top = por_estado["total_pagado"].iloc[0] / total * 100
+    nombre_top = NOMBRES_ESTADOS.get(sigla_top, sigla_top)
+    if len(por_estado) == 1:
+        # Con el filtro de un solo estado, "genera el 100 %" no aporta nada
+        titulo = f"{nombre_top}: {_formato_reales(total)} de facturación"
+    else:
+        titulo = f"{nombre_top} genera el {pct_top:.0f} % de la facturación"
 
     fig = px.bar(
         principales,
@@ -103,11 +128,14 @@ def grafico_ingresos_estado(df, top=10):
         y="estado",
         orientation="h",
         text="porcentaje",
-        color="grupo",
-        color_discrete_map={"ranking": COLOR_PRINCIPAL, "otros": COLOR_OTROS},
-        title="Facturación por estado",
-        labels={"total_pagado": "Facturación (R$)", "estado": "Estado"},
+        title=titulo,
     )
+    # Color solo para destacar: el primero azul oscuro, el resto azul claro y "Otros" gris
+    colores = [
+        COLOR_OTROS if grupo == "otros" else (COLOR_PRINCIPAL if i == 0 else COLOR_SUAVE_AZUL)
+        for i, grupo in enumerate(principales["grupo"])
+    ]
+    fig.update_traces(marker_color=colores)
     return _estilo_barras(fig, principales["estado"], principales["total_pagado"].max())
 
 
@@ -126,61 +154,22 @@ def grafico_ingresos_ciudad(df, top=10):
     # % sobre la facturación total de los datos recibidos (con filtro de estado, sobre ese estado)
     principales["porcentaje"] = _porcentaje(principales["total_pagado"], df["total_pagado"].sum())
 
+    # Título con la conclusión (se recalcula con los filtros)
+    pct_top = principales["total_pagado"].iloc[0] / df["total_pagado"].sum() * 100
+    titulo = f"{principales['etiqueta'].iloc[0]} concentra el {pct_top:.0f} % de la facturación"
+
     fig = px.bar(
         principales,
         x="total_pagado",
         y="etiqueta",
         orientation="h",
         text="porcentaje",
-        title=f"Top {top} ciudades por facturación",
-        labels={"total_pagado": "Facturación (R$)", "etiqueta": "Ciudad"},
+        title=titulo,
     )
-    fig.update_traces(marker_color=COLOR_SECUNDARIO)
+    # Color solo para destacar: la primera verde oscuro, el resto verde suave
+    colores = [COLOR_SECUNDARIO if i == 0 else COLOR_SUAVE_VERDE for i in range(len(principales))]
+    fig.update_traces(marker_color=colores)
     return _estilo_barras(fig, principales["etiqueta"], principales["total_pagado"].max())
-
-
-def grafico_top_vendedores(df, top=10):
-    """Barras horizontales: los `top` vendedores con más facturación (dataset vendedores)."""
-    # El dataset tiene una fila por vendedor y año: sumamos los años (o el año filtrado)
-    por_vendedor = (
-        df.groupby(["seller_id", "estado", "ciudad"], as_index=False)[["facturacion", "n_articulos"]].sum()
-        .sort_values("facturacion", ascending=False)
-    )
-    principales = por_vendedor.head(top).copy()
-    # Etiqueta corta: "V1 · Guariba (SP)". El número evita confundir vendedores de la misma ciudad
-    posiciones = [f"V{i}" for i in range(1, len(principales) + 1)]
-    principales["etiqueta"] = [
-        f"{pos} · {_nombre_ciudad(ciudad)} ({estado})"
-        for pos, ciudad, estado in zip(posiciones, principales["ciudad"], principales["estado"])
-    ]
-    principales["porcentaje"] = _porcentaje(principales["facturacion"], df["facturacion"].sum())
-
-    # Concentración: qué % de la facturación genera el 10 % de vendedores con más ventas
-    n_10 = max(1, round(len(por_vendedor) * 0.10))
-    pct_10 = por_vendedor["facturacion"].head(n_10).sum() / por_vendedor["facturacion"].sum() * 100
-    n_vendedores = f"{len(por_vendedor):,}".replace(",", ".")  # 3053 -> "3.053"
-
-    fig = px.bar(
-        principales,
-        x="facturacion",
-        y="etiqueta",
-        orientation="h",
-        text="porcentaje",
-        custom_data=["seller_id", "n_articulos"],
-        # Subtítulo: esta facturación es SUM(price), no coincide con el KPI (que usa pagos)
-        title=f"Top {top} vendedores por facturación"
-              f"<br><sup>{n_vendedores} vendedores en total: el 10 % genera el {pct_10:.0f} % "
-              "de la facturación · precio de los artículos, sin flete ni intereses</sup>",
-    )
-    fig.update_traces(marker_color=COLOR_VENDEDORES)
-    fig = _estilo_barras(fig, principales["etiqueta"], principales["facturacion"].max())
-    # Al pasar el ratón: el id completo del vendedor y sus artículos vendidos
-    fig.update_traces(
-        hovertemplate="%{y}<br>R$ %{x:,.2f}<br>%{customdata[1]} artículos"
-                      "<br>id: %{customdata[0]}<extra></extra>"
-    )
-    return fig
-
 
 
 def _top_vendedores(df, top=10):
@@ -198,52 +187,6 @@ def _top_vendedores(df, top=10):
     return principales
 
 
-def grafico_vendedores_lollipop(df, top=10):
-    """Lollipop: una línea fina y un punto por vendedor (misma información que las barras)."""
-    principales = _top_vendedores(df, top)
-    principales["porcentaje"] = _porcentaje(principales["facturacion"], df["facturacion"].sum())
-
-    # Líneas desde 0 hasta la facturación (None separa una línea de la siguiente)
-    xs, ys = [], []
-    for valor, etiqueta in zip(principales["facturacion"], principales["etiqueta"]):
-        xs += [0, valor, None]
-        ys += [etiqueta, etiqueta, None]
-
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=COLOR_VENDEDORES, width=2),
-                             hoverinfo="skip"))
-    fig.add_trace(go.Scatter(
-        x=principales["facturacion"], y=principales["etiqueta"], mode="markers+text",
-        marker=dict(color=COLOR_VENDEDORES, size=16),
-        text=principales["porcentaje"], texttemplate="<b>%{text}</b>", textposition="middle right",
-        customdata=principales[["seller_id", "n_articulos"]],
-        hovertemplate="%{y}<br>R$ %{x:,.2f}<br>%{customdata[1]} artículos<br>id: %{customdata[0]}<extra></extra>",
-    ))
-    fig.update_layout(
-        title=f"Top {top} vendedores por facturación"
-              "<br><sup>Precio de los artículos, sin flete ni intereses</sup>",
-        width=700, height=500, showlegend=False, plot_bgcolor="white",
-        font=dict(color=COLOR_TEXTO, size=14),
-    )
-    fig.update_yaxes(categoryorder="array", categoryarray=list(principales["etiqueta"])[::-1],
-                     tickfont=dict(color=COLOR_TEXTO, size=16), title=None)
-    fig.update_xaxes(range=[0, principales["facturacion"].max() * 1.15], title=None,
-                     gridcolor="#e5e7eb", zeroline=False)
-    return fig
-
-
-def tabla_top_vendedores(df, top=10):
-    """DataFrame listo para st.dataframe: vendedor, ciudad, facturación, artículos y % del total."""
-    principales = _top_vendedores(df, top)
-    return pd.DataFrame({
-        "Vendedor": [e.split(" · ")[0] for e in principales["etiqueta"]],
-        "Ciudad": [e.split(" · ")[1] for e in principales["etiqueta"]],
-        "Facturación (R$)": principales["facturacion"].round(2).values,
-        "Artículos": principales["n_articulos"].values,
-        "% del total": principales["pct"].round(1).values,
-    })
-
-
 def _nombre_categoria(categoria):
     """'health_beauty' -> 'Health beauty' (los nombres vienen en inglés con guiones bajos)."""
     return categoria.replace("_", " ").capitalize()
@@ -252,9 +195,8 @@ def _nombre_categoria(categoria):
 def grafico_categorias_treemap(df, top=25):
     """Treemap: el área de cada caja es proporcional a la facturación de la categoría.
     Las `top` categorías por separado y el resto agrupado en 'Otros' (gris)."""
-    titulo = "¿Qué categorías venden más?"
     if df.empty:
-        return _grafico_vacio(titulo)
+        return _grafico_vacio("Categorías por facturación")
 
     por_categoria = (
         df.groupby("categoria", as_index=False)[["facturacion", "n_articulos"]].sum()
@@ -262,6 +204,10 @@ def grafico_categorias_treemap(df, top=25):
     )
     principales = por_categoria.head(top).copy()
     principales["etiqueta"] = principales["categoria"].map(_nombre_categoria)
+
+    # Título con la conclusión (se recalcula con los filtros)
+    pct_top = principales["facturacion"].iloc[0] / por_categoria["facturacion"].sum() * 100
+    titulo = f"{principales['etiqueta'].iloc[0]} es la categoría que más factura ({pct_top:.0f} %)"
     resto = por_categoria.iloc[top:]
     if len(resto) > 0:
         otros = pd.DataFrame({
@@ -293,13 +239,50 @@ def grafico_categorias_treemap(df, top=25):
         marker=dict(colors=colores, line=dict(color="white", width=2)),
         texttemplate="<b>%{label}</b><br>%{percentRoot:.1%}",
         textfont=dict(color=colores_texto, size=15),
-        hovertemplate="<b>%{label}</b><br>R$ %{value:,.2f}<br>%{customdata[0]:,} artículos"
+        hovertemplate="<b>%{label}</b><br>R$ %{value:,.0f}<br>%{customdata[0]:,} artículos"
                       "<br>%{percentRoot:.1%} de la facturación<extra></extra>",
         sort=False,  # mantener nuestro orden: de mayor a menor y "Otros" al final
     ))
     fig.update_layout(
         title=titulo + "<br><sup>Tamaño = facturación · precio de los artículos, sin flete ni intereses</sup>",
         width=1000, height=650, margin=dict(t=80, l=10, r=10, b=10),
+        title_x=0.5, title_xanchor="center", title_font_size=22,
         font=dict(color=COLOR_TEXTO, size=14), separators=",.",
     )
     return fig
+
+
+def mostrar_tabla_vendedores(df, top=10):
+    """Muestra en Streamlit la tabla de los `top` vendedores, con el título-conclusión
+    (concentración de la facturación) y la nota de que es sin flete."""
+    if df.empty:
+        st.info("No hay datos para este filtro")
+        return
+
+    principales = _top_vendedores(df, top)
+    total = df.groupby("seller_id")["facturacion"].sum().sort_values(ascending=False)
+    n_10 = max(1, round(len(total) * 0.10))
+    pct_10 = total.head(n_10).sum() / total.sum() * 100
+    n_vendedores = f"{len(total):,}".replace(",", ".")
+
+    tabla = pd.DataFrame({
+        "Vendedor": [e.split(" · ")[0] for e in principales["etiqueta"]],
+        "Ciudad": [e.split(" · ")[1] for e in principales["etiqueta"]],
+        "Facturación (R$)": principales["facturacion"].round(0).astype(int).values,
+        "Artículos": principales["n_articulos"].values,
+        "% del total": principales["pct"].round(1).values,
+    })
+
+    st.markdown(f"#### El 10 % de los vendedores genera el {pct_10:.0f} % de la facturación")
+    st.dataframe(
+        tabla,
+        hide_index=True,
+        width=700,
+        column_config={
+            "Facturación (R$)": st.column_config.NumberColumn(format="R$ %d"),
+            "% del total": st.column_config.ProgressColumn(
+                format="%.1f %%", min_value=0, max_value=float(tabla["% del total"].max())
+            ),
+        },
+    )
+    st.caption(f"Top {top} de {n_vendedores} vendedores · precio de los artículos, sin flete ni intereses")
