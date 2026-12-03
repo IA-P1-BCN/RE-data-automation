@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -241,3 +242,64 @@ def tabla_top_vendedores(df, top=10):
         "Artículos": principales["n_articulos"].values,
         "% del total": principales["pct"].round(1).values,
     })
+
+
+def _nombre_categoria(categoria):
+    """'health_beauty' -> 'Health beauty' (los nombres vienen en inglés con guiones bajos)."""
+    return categoria.replace("_", " ").capitalize()
+
+
+def grafico_categorias_treemap(df, top=25):
+    """Treemap: el área de cada caja es proporcional a la facturación de la categoría.
+    Las `top` categorías por separado y el resto agrupado en 'Otros' (gris)."""
+    titulo = "¿Qué categorías venden más?"
+    if df.empty:
+        return _grafico_vacio(titulo)
+
+    por_categoria = (
+        df.groupby("categoria", as_index=False)[["facturacion", "n_articulos"]].sum()
+        .sort_values("facturacion", ascending=False)
+    )
+    principales = por_categoria.head(top).copy()
+    principales["etiqueta"] = principales["categoria"].map(_nombre_categoria)
+    resto = por_categoria.iloc[top:]
+    if len(resto) > 0:
+        otros = pd.DataFrame({
+            "etiqueta": [f"Otros ({len(resto)} categorías)"],
+            "facturacion": [resto["facturacion"].sum()],
+            "n_articulos": [resto["n_articulos"].sum()],
+        })
+        principales = pd.concat([principales, otros], ignore_index=True)
+
+    # Escala de un solo tono: más facturación = azul más oscuro; "Otros" en gris
+    escala = px.colors.sample_colorscale(
+        [[0, "#c6dbef"], [1, "#08306b"]], list(np.linspace(1, 0, top))
+    )
+    colores, colores_texto = [], []
+    for i, etiqueta in enumerate(principales["etiqueta"]):
+        if etiqueta.startswith("Otros"):
+            colores.append(COLOR_OTROS)
+            colores_texto.append(COLOR_TEXTO)
+        else:
+            colores.append(escala[i])
+            # Texto blanco sobre cajas oscuras y oscuro sobre las claras
+            colores_texto.append("white" if i < top * 0.6 else COLOR_TEXTO)
+
+    fig = go.Figure(go.Treemap(
+        labels=principales["etiqueta"],
+        parents=[""] * len(principales),
+        values=principales["facturacion"],
+        customdata=principales[["n_articulos"]],
+        marker=dict(colors=colores, line=dict(color="white", width=2)),
+        texttemplate="<b>%{label}</b><br>%{percentRoot:.1%}",
+        textfont=dict(color=colores_texto, size=15),
+        hovertemplate="<b>%{label}</b><br>R$ %{value:,.2f}<br>%{customdata[0]:,} artículos"
+                      "<br>%{percentRoot:.1%} de la facturación<extra></extra>",
+        sort=False,  # mantener nuestro orden: de mayor a menor y "Otros" al final
+    ))
+    fig.update_layout(
+        title=titulo + "<br><sup>Tamaño = facturación · precio de los artículos, sin flete ni intereses</sup>",
+        width=1000, height=650, margin=dict(t=80, l=10, r=10, b=10),
+        font=dict(color=COLOR_TEXTO, size=14), separators=",.",
+    )
+    return fig
