@@ -1,6 +1,9 @@
 """Validaciones del ETL: comprueban que los datos son correctos antes de guardar los CSV."""
 from sqlalchemy import text
 
+class ValidacionError(ValueError):
+    """Los datos generados por el ETL no superan una validación (grano, facturación o artículos)."""
+
 # Clave del grano de cada dataset (nombre del archivo .sql sin extensión).
 # Siempre una lista, aunque sea de una sola columna, para tratarlas todas igual.
 CLAVES_GRANO = {
@@ -47,7 +50,7 @@ TOLERANCIA = 0.01
 def validar_grano(nombre, df):
     """Validación 1: no hay filas duplicadas en la clave del grano."""
     if nombre not in CLAVES_GRANO:
-        raise ValueError(
+        raise ValidacionError(
             f"Validación 1 (grano): el dataset '{nombre}' no tiene clave definida en CLAVES_GRANO. "
             f"Añádela antes de ejecutar el ETL."
         )
@@ -56,7 +59,7 @@ def validar_grano(nombre, df):
     n_duplicados = df.duplicated(subset=clave).sum()
 
     if n_duplicados > 0:
-        raise ValueError(
+        raise ValidacionError(
             f"Validación 1 (grano): {nombre} tiene {n_duplicados:,} filas duplicadas "
             f"en la clave {clave} (de {len(df):,} filas)."
         )
@@ -70,7 +73,7 @@ def validar_facturacion(df_clientes, engine):
     diferencia = obtenido - esperado
 
     if abs(diferencia) >= TOLERANCIA:
-        raise ValueError(
+        raise ValidacionError(
             f"Validación 2 (facturación = pagos): esperado R$ {esperado:,.2f}, "
             f"obtenido R$ {obtenido:,.2f}, diferencia R$ {diferencia:,.2f}."
         )
@@ -86,7 +89,7 @@ def validar_articulos(nombre, df, esperado):
     obtenido = int(df["n_articulos"].sum())
 
     if obtenido != esperado:
-        raise ValueError(
+        raise ValidacionError(
             f"Validación 3 (no se pierden artículos): {nombre} suma {obtenido:,} artículos, "
             f"esperado {esperado:,}, diferencia {obtenido - esperado:,}."
         )

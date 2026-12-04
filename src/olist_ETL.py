@@ -46,6 +46,7 @@ def ejecutar_etl():
     # 1. Extraer todos los datasets
     resultados = {}
     for ruta_sql in queries:
+        print(f"  Extrayendo {ruta_sql.stem}...")
         resultados[ruta_sql.stem] = extraer(engine, ruta_sql)
 
     # 2. Validar todo ANTES de guardar: si algo falla, output/ conserva los últimos datos buenos
