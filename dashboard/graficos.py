@@ -1,3 +1,5 @@
+import html
+
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -8,6 +10,7 @@ COLOR_PRINCIPAL = "#012169"  # azul de la bandera de Brasil (estados)
 COLOR_SECUNDARIO = "#1b7f79" # verde azulado (ciudades)
 COLOR_SUAVE_AZUL = "#b3c7e6"  # azul claro (estados que no se destacan)
 COLOR_SUAVE_VERDE = "#a9d6c9" # verde suave (ciudades que no se destacan)
+COLOR_AMARILLO_SUAVE = "#f5d76e"  # amarillo de la bandera de Brasil, suavizado (tabla)
 COLOR_OTROS = "#b8bec9"      # gris: "Otros" no forma parte del ranking
 COLOR_TEXTO = "#1a1a1a"      # casi negro, para que textos y números se lean bien
 
@@ -56,7 +59,7 @@ def _porcentaje(valores, total):
     return (valores / total * 100).round(1).astype(str).str.replace(".", ",") + " %"
 
 
-def _estilo_barras(fig, orden, max_x, height=500):
+def _estilo_barras(fig, orden, max_x, height=600):
     """Estilo común de las barras horizontales (mismo aspecto en todos los gráficos)."""
     fig.update_traces(
         textposition="outside",
@@ -68,16 +71,16 @@ def _estilo_barras(fig, orden, max_x, height=500):
     # Un poco de espacio a la derecha para que quepa el % de la barra más larga
     fig.update_xaxes(range=[0, max_x * 1.15])
     # Gráfico estrecho, barras gruesas y sin leyenda
-    fig.update_layout(width=700, height=height, bargap=0.15, showlegend=False)
+    fig.update_layout(width=900, height=height, bargap=0.15, showlegend=False)
     # Título centrado
     fig.update_layout(title_x=0.5, title_xanchor="center", title_font_size=22)
     # Textos oscuros y un poco más grandes (títulos, ejes y etiquetas)
-    fig.update_layout(font=dict(color=COLOR_TEXTO, size=14))
+    fig.update_layout(font=dict(color=COLOR_TEXTO, size=15))
     # Formato español en tooltips y ejes: coma decimal y punto de miles (R$ 1.234.567,89)
     fig.update_layout(separators=",.")
     fig.update_xaxes(tickfont=dict(color=COLOR_TEXTO))
     # Nombres de estados/ciudades un poco más grandes
-    fig.update_yaxes(tickfont=dict(color=COLOR_TEXTO, size=16))
+    fig.update_yaxes(tickfont=dict(color=COLOR_TEXTO, size=17))
     # Sin títulos de ejes: el título del gráfico ya dice qué se muestra
     fig.update_xaxes(title=None)
     fig.update_yaxes(title=None)
@@ -192,6 +195,21 @@ def _nombre_categoria(categoria):
     return categoria.replace("_", " ").capitalize()
 
 
+def _luminancia(rgb):
+    """Luminancia relativa (WCAG) de un color 'rgb(r, g, b)'."""
+    canales = [int(x) / 255 for x in rgb[rgb.index("(") + 1:-1].split(",")]
+    lineal = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in canales]
+    return 0.2126 * lineal[0] + 0.7152 * lineal[1] + 0.0722 * lineal[2]
+
+
+def _texto_legible(fondo):
+    """Elige texto claro (blanco roto) u oscuro según cuál contrasta más con el fondo."""
+    l = _luminancia(fondo)
+    contraste_claro = (_luminancia("rgb(238, 243, 249)") + 0.05) / (l + 0.05)
+    contraste_oscuro = (l + 0.05) / (_luminancia("rgb(26, 26, 26)") + 0.05)
+    return "#eef3f9" if contraste_claro > contraste_oscuro else COLOR_TEXTO
+
+
 def grafico_categorias_treemap(df, top=25):
     """Treemap: el área de cada caja es proporcional a la facturación de la categoría.
     Las `top` categorías por separado y el resto agrupado en 'Otros' (gris)."""
@@ -219,7 +237,7 @@ def grafico_categorias_treemap(df, top=25):
 
     # Escala de un solo tono: más facturación = azul más oscuro; "Otros" en gris
     escala = px.colors.sample_colorscale(
-        [[0, "#c6dbef"], [1, "#08306b"]], list(np.linspace(1, 0, top))
+        [[0, "#c6dbef"], [1, "#1f4e85"]], list(np.linspace(1, 0, top))
     )
     colores, colores_texto = [], []
     for i, etiqueta in enumerate(principales["etiqueta"]):
@@ -228,8 +246,7 @@ def grafico_categorias_treemap(df, top=25):
             colores_texto.append(COLOR_TEXTO)
         else:
             colores.append(escala[i])
-            # Texto blanco sobre cajas oscuras y oscuro sobre las claras
-            colores_texto.append("white" if i < top * 0.6 else COLOR_TEXTO)
+            colores_texto.append(_texto_legible(escala[i]))
 
     fig = go.Figure(go.Treemap(
         labels=principales["etiqueta"],
@@ -250,6 +267,49 @@ def grafico_categorias_treemap(df, top=25):
         font=dict(color=COLOR_TEXTO, size=14), separators=",.",
     )
     return fig
+
+
+def _miles(numero):
+    """1234567 -> '1.234.567' (punto de miles, formato español)."""
+    return f"{numero:,.0f}".replace(",", ".")
+
+
+def _tabla_vendedores_html(tabla, titulo, nota):
+    """Tabla en HTML: st.dataframe no permite cambiar tamaño de letra, negrita ni bordes."""
+    max_pct = tabla["% del total"].max()
+    filas = ""
+    for _, f in tabla.iterrows():
+        ancho = f["% del total"] / max_pct * 100
+        pct = f"{f['% del total']:.1f}".replace(".", ",")
+        filas += f"""
+        <tr>
+          <td class="vend">{html.escape(f['Vendedor'])}</td>
+          <td>{html.escape(f['Ciudad'])}</td>
+          <td class="num">R$ {_miles(f['Facturación (R$)'])}</td>
+          <td class="num">{_miles(f['Artículos'])}</td>
+          <td><div class="pct"><div class="barra"><div style="width:{ancho:.0f}%"></div></div>{pct} %</div></td>
+        </tr>"""
+    return f"""
+    <style>
+      .tabla-vend {{ width: 900px; font-family: sans-serif; color: {COLOR_TEXTO}; }}
+      .tabla-vend .titulo {{ text-align: center !important; font-size: 22px; margin: 0 0 14px; }}
+      .tabla-vend table {{ width: 100%; border-collapse: collapse; border: 3px solid {COLOR_PRINCIPAL}; font-size: 17px; }}
+      .tabla-vend th {{ background: {COLOR_PRINCIPAL}; color: white; text-align: left; padding: 10px 14px; font-size: 17px; }}
+      .tabla-vend th.num, .tabla-vend td.num {{ text-align: right; }}
+      .tabla-vend td {{ padding: 9px 14px; border-bottom: 1px solid #d5dbe8; }}
+      .tabla-vend td.vend {{ font-weight: 700; font-size: 19px; color: {COLOR_PRINCIPAL}; }}
+      .tabla-vend .pct {{ display: flex; align-items: center; gap: 10px; }}
+      .tabla-vend .barra {{ flex: 1; height: 14px; background: #f1f1f1; border-radius: 4px; }}
+      .tabla-vend .barra div {{ height: 100%; background: {COLOR_AMARILLO_SUAVE}; border-radius: 4px; }}
+      .tabla-vend p {{ font-size: 14px; color: #555; margin: 8px 0 0; }}
+    </style>
+    <div class="tabla-vend">
+      <div class="titulo">{titulo}</div>
+      <table>
+        <tr><th>Vendedor</th><th>Ciudad</th><th class="num">Facturación</th><th class="num">Artículos</th><th>% del total</th></tr>{filas}
+      </table>
+      <p>{nota}</p>
+    </div>"""
 
 
 def mostrar_tabla_vendedores(df, top=10):
@@ -273,16 +333,55 @@ def mostrar_tabla_vendedores(df, top=10):
         "% del total": principales["pct"].round(1).values,
     })
 
-    st.markdown(f"#### El 10 % de los vendedores genera el {pct_10:.0f} % de la facturación")
-    st.dataframe(
-        tabla,
-        hide_index=True,
-        width=700,
-        column_config={
-            "Facturación (R$)": st.column_config.NumberColumn(format="R$ %d"),
-            "% del total": st.column_config.ProgressColumn(
-                format="%.1f %%", min_value=0, max_value=float(tabla["% del total"].max())
-            ),
-        },
+    pct_top = principales["facturacion"].sum() / total.sum() * 100
+    titulo = f"Los {len(principales)} mayores vendedores generan el {pct_top:.0f} % de la facturación"
+    nota = (
+        f"Top {len(principales)} de {n_vendedores} vendedores · el 10 % de los vendedores genera el "
+        f"{pct_10:.0f} % · precio de los artículos, sin flete ni intereses"
     )
-    st.caption(f"Top {top} de {n_vendedores} vendedores · precio de los artículos, sin flete ni intereses")
+    st.html(_tabla_vendedores_html(tabla, titulo, nota))
+
+
+DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+
+
+def grafico_pedidos_dia_hora(df):
+    """Mapa de calor: número de pedidos por día de la semana (filas) y hora de compra
+    (columnas). Grano: una fila del dataset = un pedido."""
+    titulo_vacio = "Pedidos por día y hora"
+    if df.empty:
+        return _grafico_vacio(titulo_vacio)
+
+    fechas = pd.to_datetime(df["fecha_compra"])
+    tabla = (
+        pd.crosstab(fechas.dt.day_of_week, fechas.dt.hour)
+        .reindex(index=range(7), columns=range(24), fill_value=0)
+    )
+
+    total = tabla.to_numpy().sum()
+    pct_semana = tabla.loc[0:4].to_numpy().sum() / total * 100
+    pct_horas = tabla.loc[:, 10:21].to_numpy().sum() / total * 100  # de 10:00 a 21:59
+    titulo = (
+        "Se compra sobre todo entre semana y de 10 a 22 h"
+        f"<br><sup>{pct_semana:.0f} % de los pedidos entre semana · {pct_horas:.0f} % de 10 a 22 h"
+        " · más oscuro = más pedidos</sup>"
+    )
+
+    fig = go.Figure(go.Heatmap(
+        z=tabla.values,
+        x=[f"{h} h" for h in range(24)],
+        y=DIAS_SEMANA,
+        colorscale=["#e5f5f0", COLOR_SUAVE_VERDE, "#41a89a", COLOR_SECUNDARIO, "#0b4d49"],
+        xgap=2, ygap=2,
+        showscale=False,
+        hovertemplate="%{y} · %{x}<br><b>%{z:,} pedidos</b><extra></extra>",
+    ))
+    fig.update_yaxes(autorange="reversed", tickfont=dict(size=16, color=COLOR_TEXTO, weight="bold"))  # lunes arriba
+    fig.update_xaxes(tickfont=dict(size=14, color=COLOR_TEXTO, weight="bold"), side="bottom", showgrid=False)
+    fig.update_layout(
+        title=titulo, width=1200, height=560, plot_bgcolor="white",
+        margin=dict(t=90, l=10, r=10, b=40),
+        title_x=0.5, title_xanchor="center", title_font_size=22,
+        font=dict(color=COLOR_TEXTO, size=14), separators=",.",
+    )
+    return fig
