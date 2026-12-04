@@ -385,3 +385,66 @@ def grafico_pedidos_dia_hora(df):
         font=dict(color=COLOR_TEXTO, size=14), separators=",.",
     )
     return fig
+
+
+def grafico_clientes_recurrentes(df):
+    """Barras 100 % apiladas: clientes que compran una sola vez frente a los que repiten,
+    en número de clientes y en facturación. Personas contadas con `customer_unique_id`
+    (`customer_id` cambia en cada pedido)."""
+    titulo_vacio = "Clientes que repiten compra"
+    if df.empty:
+        return _grafico_vacio(titulo_vacio)
+
+    por_cliente = df.groupby("customer_unique_id").agg(
+        pedidos=("order_id", "nunique"), gasto=("total_pagado", "sum")
+    )
+    repite = por_cliente["pedidos"] > 1
+    pct_clientes = repite.mean() * 100
+    pct_facturacion = por_cliente.loc[repite, "gasto"].sum() / por_cliente["gasto"].sum() * 100
+    n_clientes = _miles(len(por_cliente))
+
+    filas = ["Clientes", "Facturación"]
+    repiten = [pct_clientes, pct_facturacion]
+    una_vez = [100 - p for p in repiten]
+
+    def _texto(valores):
+        return [f"{v:.0f} %" for v in valores]
+
+    fig = go.Figure()
+    fig.add_bar(
+        y=filas, x=una_vez, orientation="h", name="Compran una vez",
+        marker_color=COLOR_OTROS, text=_texto(una_vez), textposition="inside",
+        insidetextanchor="start", textfont=dict(size=17, color=COLOR_TEXTO),
+        hovertemplate="Compran una vez · %{y}: %{x:.1f} %<extra></extra>",
+    )
+    fig.add_bar(
+        y=filas, x=repiten, orientation="h", name="Repiten",
+        marker_color=COLOR_PRINCIPAL, text=_texto(repiten), textposition="outside",
+        textfont=dict(size=17, color=COLOR_PRINCIPAL, weight="bold"),
+        hovertemplate="Repiten · %{y}: %{x:.1f} %<extra></extra>",
+        cliponaxis=False,
+    )
+    # Etiquetas de los grupos encima de la primera barra (en lugar de leyenda)
+    fig.add_annotation(x=0, y=1.04, xref="x", yref="paper", text="<b>Compran una vez</b>",
+                       showarrow=False, xanchor="left", yanchor="bottom",
+                       font=dict(size=14, color=COLOR_TEXTO))
+    fig.add_annotation(x=100, y=1.04, xref="x", yref="paper", text="<b>Repiten</b>",
+                       showarrow=False, xanchor="right", yanchor="bottom",
+                       font=dict(size=14, color=COLOR_PRINCIPAL))
+
+    fig.update_yaxes(autorange="reversed", tickfont=dict(size=17, color=COLOR_TEXTO, weight="bold"),
+                     title=None)
+    fig.update_xaxes(range=[0, 100], visible=False)
+    fig.update_layout(
+        barmode="stack", bargap=0.35, showlegend=False, plot_bgcolor="white",
+        title=(
+            f"Solo el {pct_clientes:.0f} % de los clientes vuelve a comprar"
+            f"<br><sup>{n_clientes} clientes únicos · los que repiten generan el "
+            f"{pct_facturacion:.0f} % de la facturación</sup>"
+        ),
+        width=900, height=380, margin=dict(t=140, l=10, r=60, b=10),
+        title_y=0.88, title_yanchor="top",  # aire arriba (separa del gráfico anterior)
+        title_x=0.5, title_xanchor="center", title_font_size=22,
+        font=dict(color=COLOR_TEXTO, size=15), separators=",.",
+    )
+    return fig
