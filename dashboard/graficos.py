@@ -1,8 +1,7 @@
 import html
+import unicodedata
 
-import numpy as np
 import pandas as pd
-import streamlit as st
 import plotly.express as px
 import plotly.graph_objects as go
 
@@ -26,8 +25,20 @@ NOMBRES_ESTADOS = {
 }
 
 
+def _sin_acentos(texto):
+    """'São Paulo' -> 'sao paulo'."""
+    return "".join(c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c)).lower()
+
+
+_ESTADOS_SIN_ACENTOS = {_sin_acentos(nombre): nombre for nombre in NOMBRES_ESTADOS.values()}
+
+
 def _nombre_ciudad(ciudad):
     """'rio de janeiro' -> 'Rio de Janeiro' (las partículas de/do/da/del/d... en minúscula)."""
+    # Los datos de ciudad no tienen acentos: si la ciudad se llama como un estado
+    # ("sao paulo"), se usa el nombre del estado ("São Paulo"), igual que en el otro gráfico.
+    if ciudad in _ESTADOS_SIN_ACENTOS:
+        return _ESTADOS_SIN_ACENTOS[ciudad]
     minusculas = {"de", "do", "da", "dos", "das", "del", "d", "e"}
     palabras = ciudad.split()
     return " ".join(p if (i > 0 and p in minusculas) else p.capitalize() for i, p in enumerate(palabras))
@@ -47,9 +58,10 @@ def _grafico_vacio(titulo):
 
 def _formato_reales(valor):
     """Importe redondeado y legible: 15739137 -> 'R$ 15,7 M', 52300 -> 'R$ 52 mil'."""
-    if valor >= 1_000_000:
+    # La unidad se elige con el valor ya redondeado: 999.950 sería "1000 mil" -> "1,0 M"
+    if round(valor / 1_000) >= 1_000:
         return f"R$ {valor / 1_000_000:.1f} M".replace(".", ",")
-    if valor >= 1_000:
+    if round(valor) >= 1_000:
         return f"R$ {valor / 1_000:.0f} mil"
     return f"R$ {valor:.0f}"
 
@@ -195,21 +207,6 @@ def _nombre_categoria(categoria):
     return categoria.replace("_", " ").capitalize()
 
 
-def _luminancia(rgb):
-    """Luminancia relativa (WCAG) de un color 'rgb(r, g, b)'."""
-    canales = [int(x) / 255 for x in rgb[rgb.index("(") + 1:-1].split(",")]
-    lineal = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in canales]
-    return 0.2126 * lineal[0] + 0.7152 * lineal[1] + 0.0722 * lineal[2]
-
-
-def _texto_legible(fondo):
-    """Elige texto claro (blanco roto) u oscuro según cuál contrasta más con el fondo."""
-    l = _luminancia(fondo)
-    contraste_claro = (_luminancia("rgb(238, 243, 249)") + 0.05) / (l + 0.05)
-    contraste_oscuro = (l + 0.05) / (_luminancia("rgb(26, 26, 26)") + 0.05)
-    return "#eef3f9" if contraste_claro > contraste_oscuro else COLOR_TEXTO
-
-
 def grafico_categorias_treemap(df, top=25):
     """Treemap: el área de cada caja es proporcional a la facturación de la categoría.
     Las `top` categorías por separado y el resto agrupado en 'Otros' (gris)."""
@@ -235,18 +232,19 @@ def grafico_categorias_treemap(df, top=25):
         })
         principales = pd.concat([principales, otros], ignore_index=True)
 
-    # Escala de un solo tono: más facturación = azul más oscuro; "Otros" en gris
-    escala = px.colors.sample_colorscale(
-        [[0, "#c6dbef"], [1, "#1f4e85"]], list(np.linspace(1, 0, top))
-    )
+    # Color solo para destacar (como en las barras): la categoría del título en azul oscuro,
+    # las demás en azul suave y "Otros" en gris. El tamaño de la caja ya indica la facturación.
     colores, colores_texto = [], []
     for i, etiqueta in enumerate(principales["etiqueta"]):
         if etiqueta.startswith("Otros"):
             colores.append(COLOR_OTROS)
             colores_texto.append(COLOR_TEXTO)
+        elif i == 0:
+            colores.append(COLOR_PRINCIPAL)
+            colores_texto.append("#eef3f9")  # blanco roto: se lee sobre el azul oscuro sin deslumbrar
         else:
-            colores.append(escala[i])
-            colores_texto.append(_texto_legible(escala[i]))
+            colores.append(COLOR_SUAVE_AZUL)
+            colores_texto.append(COLOR_TEXTO)
 
     fig = go.Figure(go.Treemap(
         labels=principales["etiqueta"],
@@ -312,12 +310,12 @@ def _tabla_vendedores_html(tabla, titulo, nota):
     </div>"""
 
 
-def mostrar_tabla_vendedores(df, top=10):
-    """Muestra en Streamlit la tabla de los `top` vendedores, con el título-conclusión
-    (concentración de la facturación) y la nota de que es sin flete."""
+def tabla_vendedores_html(df, top=10):
+    """Devuelve el HTML de la tabla de los `top` vendedores, con el título-conclusión y la nota.
+    Igual que las demás funciones (que devuelven una figura), no pinta nada: en app.py
+    se muestra con st.html(tabla_vendedores_html(df))."""
     if df.empty:
-        st.info("No hay datos para este filtro")
-        return
+        return '<p style="text-align:center; font-size:18px;">No hay datos para este filtro</p>'
 
     principales = _top_vendedores(df, top)
     total = df.groupby("seller_id")["facturacion"].sum().sort_values(ascending=False)
@@ -339,7 +337,7 @@ def mostrar_tabla_vendedores(df, top=10):
         f"Top {len(principales)} de {n_vendedores} vendedores · el 10 % de los vendedores genera el "
         f"{pct_10:.0f} % · precio de los artículos, sin flete ni intereses"
     )
-    st.html(_tabla_vendedores_html(tabla, titulo, nota))
+    return _tabla_vendedores_html(tabla, titulo, nota)
 
 
 DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
