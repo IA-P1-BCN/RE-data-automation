@@ -4,6 +4,7 @@ import pandas as pd
 from sqlalchemy import text
 
 from src.config import get_engine
+from src.validacion import validar_datos
 
 # Rutas del proyecto (fijas, funcionan desde cualquier carpeta)
 RAIZ = Path(__file__).resolve().parent.parent
@@ -31,8 +32,9 @@ def guardar_csv(df, nombre):
 
 
 def ejecutar_etl():
-    """Ejecuta todas las consultas de queries/ y guarda un CSV por cada una.
+    """Ejecuta todas las consultas de queries/, valida los datos y guarda un CSV por cada una.
 
+    Si alguna validación falla, lanza ValueError y no se guarda ningún CSV.
     Devuelve un diccionario {nombre_dataset: DataFrame}.
     """
     queries = listar_queries()
@@ -40,16 +42,20 @@ def ejecutar_etl():
         raise FileNotFoundError(f"No hay archivos .sql en {CARPETA_QUERIES}")
 
     engine = get_engine()
+
+    # 1. Extraer todos los datasets
     resultados = {}
-
     for ruta_sql in queries:
-        nombre = ruta_sql.stem
-        df = extraer(engine, ruta_sql)
+        resultados[ruta_sql.stem] = extraer(engine, ruta_sql)
 
-        # TODO (#9): validar el grano aquí, ANTES de guardar el CSV
+    # 2. Validar todo ANTES de guardar: si algo falla, output/ conserva los últimos datos buenos
+    validar_datos(resultados, engine)
+    print("  OK validaciones (grano, facturación y artículos)")
 
+    # 3. Guardar los CSV
+    for nombre, df in resultados.items():
         ruta_csv = guardar_csv(df, nombre)
-        print(f"  OK {nombre}: {len(df):,} filas -> {ruta_csv.relative_to(RAIZ)}")
-        resultados[nombre] = df
+        print(
+            f"  OK {nombre}: {len(df):,} filas -> {ruta_csv.relative_to(RAIZ)}")
 
     return resultados
