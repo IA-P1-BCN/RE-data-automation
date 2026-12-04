@@ -11,6 +11,7 @@ from pandas.errors import DatabaseError as PandasDatabaseError
 
 from src.olist_ETL import ejecutar_etl
 from src.validacion import ValidacionError
+from src.formato import numero
 
 # Errores de MySQL con una causa clara y una acción concreta (código de MySQL -> mensaje)
 ERRORES_MYSQL = {
@@ -23,7 +24,7 @@ ERRORES_MYSQL = {
 def duracion(segundos):
     """62.4 -> '1 min 2 s'; 8.3 -> '8,3 s'."""
     if segundos >= 60:
-        return f"{int(segundos // 60)} min {int(segundos % 60)} s"
+        return f"{numero(segundos, 1)} s"
     return f"{segundos:.1f} s".replace(".", ",")
 
 
@@ -69,7 +70,7 @@ def main():
 
     filas = sum(len(df) for df in resultados.values())
     print(
-        f"\nListo: {len(resultados)} CSV en output/ ({filas:,} filas) en {duracion(time.perf_counter() - inicio)}.")
+        f"\nListo: {len(resultados)} CSV en output/ ({numero(filas)} filas) en {duracion(time.perf_counter() - inicio)}.")
     return 0
 
 

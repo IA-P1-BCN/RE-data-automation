@@ -1,5 +1,6 @@
 """Validaciones del ETL: comprueban que los datos son correctos antes de guardar los CSV."""
 from sqlalchemy import text
+from src.formato import numero
 
 class ValidacionError(ValueError):
     """Los datos generados por el ETL no superan una validación (grano, facturación o artículos)."""
@@ -60,8 +61,8 @@ def validar_grano(nombre, df):
 
     if n_duplicados > 0:
         raise ValidacionError(
-            f"Validación 1 (grano): {nombre} tiene {n_duplicados:,} filas duplicadas "
-            f"en la clave {clave} (de {len(df):,} filas)."
+            f"Validación 1 (grano): {nombre} tiene {numero(n_duplicados)} filas duplicadas "
+            f"en la clave {clave} (de {numero(len(df))} filas)."
         )
 
 def validar_facturacion(df_clientes, engine):
@@ -74,8 +75,8 @@ def validar_facturacion(df_clientes, engine):
 
     if abs(diferencia) >= TOLERANCIA:
         raise ValidacionError(
-            f"Validación 2 (facturación = pagos): esperado R$ {esperado:,.2f}, "
-            f"obtenido R$ {obtenido:,.2f}, diferencia R$ {diferencia:,.2f}."
+            f"Validación 2 (facturación = pagos): esperado R$ {numero(esperado, 2)}, "
+            f"obtenido R$ {numero(obtenido, 2)}, diferencia R$ {numero(diferencia, 2)}."
         )
 
 def total_articulos_bd(engine):
@@ -90,8 +91,8 @@ def validar_articulos(nombre, df, esperado):
 
     if obtenido != esperado:
         raise ValidacionError(
-            f"Validación 3 (no se pierden artículos): {nombre} suma {obtenido:,} artículos, "
-            f"esperado {esperado:,}, diferencia {obtenido - esperado:,}."
+            f"Validación 3 (no se pierden artículos): {nombre} suma {numero(obtenido)} artículos, "
+            f"esperado {numero(esperado)}, diferencia {numero(obtenido - esperado)}."
         )
 
 
