@@ -5,6 +5,7 @@ from sqlalchemy import text
 
 from src.config import get_engine
 from src.validacion import validar_datos
+from src.formato import numero
 
 # Rutas del proyecto (fijas, funcionan desde cualquier carpeta)
 RAIZ = Path(__file__).resolve().parent.parent
@@ -46,6 +47,7 @@ def ejecutar_etl():
     # 1. Extraer todos los datasets
     resultados = {}
     for ruta_sql in queries:
+        print(f"  Extrayendo {ruta_sql.stem}...")
         resultados[ruta_sql.stem] = extraer(engine, ruta_sql)
 
     # 2. Validar todo ANTES de guardar: si algo falla, output/ conserva los últimos datos buenos
@@ -56,6 +58,6 @@ def ejecutar_etl():
     for nombre, df in resultados.items():
         ruta_csv = guardar_csv(df, nombre)
         print(
-            f"  OK {nombre}: {len(df):,} filas -> {ruta_csv.relative_to(RAIZ)}")
+            f"  OK {nombre}: {numero(len(df))} filas -> {ruta_csv.relative_to(RAIZ)}")
 
     return resultados
