@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 # Raíz del proyecto, construida desde este archivo
 RAIZ = Path(__file__).resolve().parent.parent
@@ -25,10 +27,22 @@ COLUMNAS_FECHA = {
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
          "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
+
+# Mínimo de pedidos en un mes para calcular sus métricas o su variación. Por debajo, un solo
+# pedido mueve demasiado el resultado (1 retraso de 1 = 100 %; 3 pedidos frente a 4 = -25 %):
+# en entregas el mes queda como hueco y en el título de ventas no se calcula la variación.
+MINIMO_PEDIDOS_MES = 30
+
+COLOR_LINEA = "#012169"  # mismo azul que COLOR_PRINCIPAL de graficos.py (Esra)
+
+# gris: líneas de referencia (media), que no compitan con los datos
+COLOR_REFERENCIA = "#8a909b"
+
 st.set_page_config(page_title="Olist", layout="wide")
 
 
 # ---------- Carga de datos (#12) ----------
+
 
 @st.cache_data
 def cargar_datos():
@@ -45,6 +59,7 @@ def cargar_datos():
 
 
 # ---------- KPIs (#13) ----------
+
 
 def calcular_kpis(clientes, entregas):
     """Los 4 KPIs de un conjunto de pedidos. None si no hay datos para calcularlo."""
@@ -103,7 +118,140 @@ def variacion_pp(actual, anterior):
     return con_signo(f"{numero(cambio, 1)} pp", cambio)
 
 
+# ---------- Gráfico de tiempo (#16) ----------
+
+
+def serie_ventas(clientes):
+    """Pedidos y facturación por mes. Grano: un mes. Meses sin ventas = 0."""
+    mes_compra = clientes["fecha_compra"].dt.to_period("M")
+    serie = clientes.groupby(mes_compra).agg(
+        pedidos=("order_id", "size"),
+        facturacion=("total_pagado", "sum"),
+    )
+    # groupby solo crea los meses con pedidos: completamos el calendario
+    todos = pd.period_range(serie.index.min(), serie.index.max(), freq="M")
+    return serie.reindex(todos, fill_value=0).rename_axis("mes")
+
+
+def serie_entregas(entregas):
+    """Días medios de entrega y % de retraso por mes de compra. Grano: un mes.
+    Meses sin entregas o con menos de MINIMO_PEDIDOS_MES: métricas en NaN (hueco en el gráfico)."""
+    mes_compra = entregas["fecha_compra"].dt.to_period("M")
+    serie = entregas.groupby(mes_compra).agg(
+        pedidos=("order_id", "size"),
+        dias_entrega=("dias_entrega", "mean"),
+        retraso=("retraso", "mean"),
+    )
+    # proporción 0-1 -> %, como en calcular_kpis()
+    serie["retraso"] = serie["retraso"] * 100
+    # Pocos pedidos: el mes existe, pero sus métricas no son fiables
+    serie.loc[serie["pedidos"] < MINIMO_PEDIDOS_MES,
+              ["dias_entrega", "retraso"]] = float("nan")
+    # Sin fill_value: un mes sin entregas queda NaN (0 días sería falso) y Plotly deja el hueco
+    todos = pd.period_range(serie.index.min(), serie.index.max(), freq="M")
+    serie = serie.reindex(todos).rename_axis("mes")
+    # Los pedidos sí son 0 de verdad en un mes sin entregas
+    serie["pedidos"] = serie["pedidos"].fillna(0).astype(int)
+    return serie
+
+
+def grafico_ventas(serie, mes):
+    """Pedidos y facturación por mes en dos paneles con el eje X compartido.
+    El título compara el último mes completo con el mismo mes del año anterior."""
+    serie = serie[serie.index <= mes]  # fuera el mes incompleto (sep 2018)
+
+    # Título (norma 3): mismo mes del año anterior, sin estacionalidad. Sin base, título descriptivo.
+    base = mes - 12
+    crecimiento = None
+    if (mes in serie.index and base in serie.index
+            and serie.loc[mes, "pedidos"] >= MINIMO_PEDIDOS_MES
+            and serie.loc[base, "pedidos"] >= MINIMO_PEDIDOS_MES):
+        crecimiento = variacion_pct(
+            serie.loc[mes, "pedidos"], serie.loc[base, "pedidos"])
+    if crecimiento:
+        titulo = (f"Pedidos en {MESES[mes.month - 1]} {mes.year}: {crecimiento} "
+                  f"frente a {MESES[base.month - 1]} {base.year}")
+    else:
+        titulo = "Pedidos y facturación por mes"
+
+    x = serie.index.to_timestamp()  # Plotly no entiende los Period
+    etiquetas = [f"{MESES[p.month - 1]} {p.year}" for p in serie.index]
+
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.1,
+                        subplot_titles=("Pedidos", "Facturación (R$)"))
+    fig.add_trace(go.Scatter(
+        x=x, y=serie["pedidos"], mode="lines", line=dict(color=COLOR_LINEA, width=2.5),
+        customdata=list(zip(etiquetas, [numero(v) for v in serie["pedidos"]])),
+        hovertemplate="%{customdata[0]}: %{customdata[1]} pedidos<extra></extra>",
+    ), row=1, col=1)
+    fig.add_trace(go.Scatter(
+        x=x, y=serie["facturacion"], mode="lines", line=dict(color=COLOR_LINEA, width=2.5),
+        customdata=list(zip(etiquetas, [numero(v)
+                        for v in serie["facturacion"]])),
+        hovertemplate="%{customdata[0]}: R$ %{customdata[1]}<extra></extra>",
+    ), row=2, col=1)
+
+    # desde 0: no exagera el crecimiento
+    fig.update_yaxes(rangemode="tozero", tickformat=",d")
+    fig.update_yaxes(tickprefix="R$ ", row=2, col=1)
+    fig.update_layout(title=titulo, showlegend=False, height=550,
+                      # separators: formato español
+                      separators=",.", margin=dict(t=90))
+    return fig
+
+
+def grafico_entregas(serie, mes, retraso_medio):
+    """Días medios de entrega y % de retraso por mes, en dos paneles con el eje X compartido.
+    El título compara el % de retraso del último mes completo con el mismo mes del año anterior."""
+    serie = serie[serie.index <= mes]  # fuera el mes incompleto
+
+    # Título: mismo criterio que ventas, en puntos porcentuales. NaN = mes sin datos fiables.
+    base = mes - 12
+    variacion = None
+    if (mes in serie.index and base in serie.index
+            and pd.notna(serie.loc[mes, "retraso"]) and pd.notna(serie.loc[base, "retraso"])):
+        variacion = variacion_pp(
+            serie.loc[mes, "retraso"], serie.loc[base, "retraso"])
+    if variacion:
+        titulo = (f"Retraso en {MESES[mes.month - 1]} {mes.year}: "
+                  f"{numero(serie.loc[mes, 'retraso'], 1)} % de los pedidos "
+                  f"({variacion} frente a {MESES[base.month - 1]} {base.year})")
+    else:
+        titulo = "Tiempos de entrega por mes"
+
+    x = serie.index.to_timestamp()  # Plotly no entiende los Period
+    etiquetas = [f"{MESES[p.month - 1]} {p.year}" for p in serie.index]
+
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.1,
+                        subplot_titles=("Días medios de entrega", "% de pedidos con retraso"))
+    fig.add_trace(go.Scatter(
+        x=x, y=serie["dias_entrega"], mode="lines", line=dict(color=COLOR_LINEA, width=2.5),
+        customdata=list(zip(etiquetas, [numero(v, 1)
+                        for v in serie["dias_entrega"]])),
+        hovertemplate="%{customdata[0]}: %{customdata[1]} días<extra></extra>",
+    ), row=1, col=1)
+    fig.add_trace(go.Scatter(
+        x=x, y=serie["retraso"], mode="lines", line=dict(color=COLOR_LINEA, width=2.5),
+        customdata=list(zip(etiquetas, [numero(v, 1) for v in serie["retraso"]],
+                            [numero(v) for v in serie["pedidos"]])),
+        hovertemplate="%{customdata[0]}: %{customdata[1]} % de %{customdata[2]} pedidos<extra></extra>",
+    ), row=2, col=1)
+
+    # Referencia: el % global del filtro, el mismo número que el KPI
+    if retraso_medio is not None:
+        fig.add_hline(y=retraso_medio, line=dict(color=COLOR_REFERENCIA, dash="dash", width=1),
+                      annotation_text=f"media {numero(retraso_medio, 1)} %",
+                      annotation_position="top left", annotation_font_color=COLOR_REFERENCIA,
+                      row=2, col=1)
+
+    fig.update_yaxes(rangemode="tozero")
+    fig.update_yaxes(ticksuffix=" %", row=2, col=1)
+    fig.update_layout(title=titulo, showlegend=False, height=550,
+                      separators=",.", margin=dict(t=90))
+    return fig
+
 # ---------- Página ----------
+
 
 # Sin los CSV no hay dashboard: aviso claro y se detiene la página
 faltan = [nombre for nombre in COLUMNAS_FECHA if not (
@@ -165,3 +313,19 @@ if anterior["pedidos"]:
         f"Variación: {MESES[mes.month - 1]} {mes.year} frente a {MESES[(mes - 1).month - 1]} {(mes - 1).year} "
         "(último mes completo frente al anterior)."
     )
+
+st.plotly_chart(grafico_ventas(serie_ventas(clientes), mes))
+
+# Entregas: aviso en lugar de gráfico vacío, sin st.stop() para no cortar el resto de la página
+serie_ent = serie_entregas(entregas) if not entregas.empty else None
+if serie_ent is None or serie_ent["retraso"].isna().all():
+    st.info(f"Sin gráfico de entregas: ningún mes llega a {MINIMO_PEDIDOS_MES} "
+            "pedidos entregados con este filtro.")
+else:
+    st.plotly_chart(grafico_entregas(serie_ent, mes, total["retraso"]))
+
+st.caption(
+    f"Los gráficos llegan hasta {MESES[mes.month - 1]} {mes.year}, el último mes completo: "
+    "los meses con datos incompletos no se muestran. "
+    f"En entregas, los meses con menos de {MINIMO_PEDIDOS_MES} pedidos entregados quedan como hueco."
+)
