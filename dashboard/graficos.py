@@ -343,6 +343,48 @@ def tabla_vendedores_html(df, top=10):
 DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 
 
+# Por debajo de este número de pedidos el patrón es ruido (p. ej. Acre, 81 pedidos): sin conclusión
+MINIMO_PEDIDOS_PATRON = 500
+
+
+def _titulo_dia_hora(tabla):
+    """Título con la conclusión del mapa de calor, calculado con los datos (cambia con los filtros).
+
+    - Días: se compara la media de pedidos POR DÍA laborable con la de un día de fin de semana
+      (no el % de pedidos entre semana: 5 de 7 días ya darían un 71 % sin ninguna preferencia).
+    - Horas: horas punta = las que tienen más pedidos que la media por hora.
+    """
+    total = tabla.to_numpy().sum()
+    if total < MINIMO_PEDIDOS_PATRON:
+        return (
+            "Pedidos por día y hora"
+            f"<br><sup>{_miles(total)} pedidos: pocos datos para sacar un patrón · más oscuro = más pedidos</sup>"
+        )
+
+    por_laborable = tabla.loc[0:4].to_numpy().sum() / 5
+    por_fin_de_semana = tabla.loc[5:6].to_numpy().sum() / 2
+    diferencia = (por_laborable / por_fin_de_semana - 1) * 100 if por_fin_de_semana else 0
+    if diferencia >= 10:
+        dias = "entre semana"
+        detalle_dias = f"un día laborable recibe un {diferencia:.0f} % más de pedidos que uno de fin de semana"
+    elif diferencia <= -10:
+        dias = "el fin de semana"
+        detalle_dias = f"un día de fin de semana recibe un {-diferencia:.0f} % más de pedidos que uno laborable"
+    else:
+        dias = "cualquier día"
+        detalle_dias = "días laborables y fin de semana reciben casi los mismos pedidos"
+
+    por_hora = tabla.sum()
+    punta = por_hora[por_hora >= por_hora.mean()].index
+    desde, hasta = int(punta.min()), int(punta.max()) + 1
+    pct_horas = tabla.loc[:, desde:hasta - 1].to_numpy().sum() / total * 100
+
+    return (
+        f"Se compra más {dias} y de {desde} a {hasta} h"
+        f"<br><sup>{detalle_dias.capitalize()} · el {pct_horas:.0f} % de los pedidos, de {desde} a {hasta} h</sup>"
+    )
+
+
 def grafico_pedidos_dia_hora(df):
     """Mapa de calor: número de pedidos por día de la semana (filas) y hora de compra
     (columnas). Grano: una fila del dataset = un pedido."""
@@ -356,14 +398,7 @@ def grafico_pedidos_dia_hora(df):
         .reindex(index=range(7), columns=range(24), fill_value=0)
     )
 
-    total = tabla.to_numpy().sum()
-    pct_semana = tabla.loc[0:4].to_numpy().sum() / total * 100
-    pct_horas = tabla.loc[:, 10:21].to_numpy().sum() / total * 100  # de 10:00 a 21:59
-    titulo = (
-        "Se compra sobre todo entre semana y de 10 a 22 h"
-        f"<br><sup>{pct_semana:.0f} % de los pedidos entre semana · {pct_horas:.0f} % de 10 a 22 h"
-        " · más oscuro = más pedidos</sup>"
-    )
+    titulo = _titulo_dia_hora(tabla)
 
     fig = go.Figure(go.Heatmap(
         z=tabla.values,
@@ -400,6 +435,9 @@ def grafico_clientes_recurrentes(df):
     pct_clientes = repite.mean() * 100
     pct_facturacion = por_cliente.loc[repite, "gasto"].sum() / por_cliente["gasto"].sum() * 100
     n_clientes = _miles(len(por_cliente))
+    # Con el filtro de año, "repetir" es repetir DENTRO de ese año: se dice en el título
+    anios = df["anio"].unique()
+    periodo = f" en {anios[0]}" if len(anios) == 1 else ""
 
     filas = ["Clientes", "Facturación"]
     repiten = [pct_clientes, pct_facturacion]
@@ -436,7 +474,7 @@ def grafico_clientes_recurrentes(df):
     fig.update_layout(
         barmode="stack", bargap=0.35, showlegend=False, plot_bgcolor="white",
         title=(
-            f"Solo el {pct_clientes:.0f} % de los clientes vuelve a comprar"
+            f"Solo el {pct_clientes:.0f} % de los clientes vuelve a comprar{periodo}"
             f"<br><sup>{n_clientes} clientes únicos · los que repiten generan el "
             f"{pct_facturacion:.0f} % de la facturación</sup>"
         ),
