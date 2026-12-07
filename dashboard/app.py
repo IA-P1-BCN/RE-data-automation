@@ -155,11 +155,11 @@ def serie_entregas(entregas):
 
 def grafico_ventas(serie, mes):
     """Pedidos y facturación por mes en dos paneles con el eje X compartido.
-    El título compara el último mes completo con el mismo mes del año anterior."""
+    El título compara el último mes completo con el anterior, igual que las flechas de los KPIs."""
     serie = serie[serie.index <= mes]  # fuera el mes incompleto (sep 2018)
 
-    # Título (norma 3): mismo mes del año anterior, sin estacionalidad. Sin base, título descriptivo.
-    base = mes - 12
+    # Título (norma 3): último mes completo frente al anterior, la misma comparación que los KPIs
+    base = mes - 1
     crecimiento = None
     if (mes in serie.index and base in serie.index
             and serie.loc[mes, "pedidos"] >= MINIMO_PEDIDOS_MES
@@ -200,11 +200,11 @@ def grafico_ventas(serie, mes):
 
 def grafico_entregas(serie, mes, retraso_medio):
     """Días medios de entrega y % de retraso por mes, en dos paneles con el eje X compartido.
-    El título compara el % de retraso del último mes completo con el mismo mes del año anterior."""
+    El título compara el % de retraso del último mes completo con el anterior, igual que el KPI."""
     serie = serie[serie.index <= mes]  # fuera el mes incompleto
 
     # Título: mismo criterio que ventas, en puntos porcentuales. NaN = mes sin datos fiables.
-    base = mes - 12
+    base = mes - 1
     variacion = None
     if (mes in serie.index and base in serie.index
             and pd.notna(serie.loc[mes, "retraso"]) and pd.notna(serie.loc[base, "retraso"])):
