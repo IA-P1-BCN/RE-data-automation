@@ -67,4 +67,100 @@ Sin filtros:
 
 **Colores.** Verde es mejor y rojo es peor. En el retraso, que suba es malo, así que una flecha hacia arriba sale en **rojo**.
 
-Los títulos de los gráficos de la pestaña Evolución usan la misma comparación que las flechas, así que las cifras coinciden: si la tarjeta de Pedidos dice +3,0 %, el título del gráfico también.
+Los títulos de los gráficos de la pestaña Evolución usan la misma comparación que las flechas, así que las cifras coinciden.
+
+## Qué muestra cada pestaña
+
+Todos los títulos de los gráficos dicen la conclusión, no solo lo que muestran, y se calculan con los datos filtrados: al cambiar un filtro, el título cambia con ellos.
+
+### Evolución
+
+Cómo cambian las ventas y las entregas mes a mes.
+
+- **Ventas:** pedidos y facturación por mes, en dos paneles con el mismo eje de tiempo.
+- **Entregas:** días medios de entrega y % de pedidos con retraso, con una línea gris que marca la media del periodo.
+
+Los gráficos llegan hasta el último mes completo. En entregas, los meses con menos de 30 pedidos entregados quedan como hueco en la línea: con tan pocos pedidos, el porcentaje no es fiable.
+
+![Pestaña Evolución con los KPIs y el gráfico de ventas](img/evolucion.png)
+
+El título del gráfico compara agosto 2018 con julio 2018, igual que las flechas de los KPIs: el +3,0 % del título es el mismo que el de la flecha de Pedidos.
+
+### Clientes
+
+Cuándo compran los clientes y cuántos vuelven.
+
+- **Pedidos por día y hora:** mapa de calor con el día de la semana en las filas y la hora de compra en las columnas.
+- **Clientes recurrentes:** qué parte de los clientes compra una sola vez y qué parte repite. Se cuenta por `customer_unique_id`, la persona real.
+
+### Geografía
+
+Dónde se concentra la facturación.
+
+- **Estados:** los 10 estados que más facturan, con el resto agrupado en "Otros". Con un solo estado elegido en el filtro, este gráfico se oculta porque repetiría lo que dice el mapa.
+- **Ciudades:** las 10 ciudades que más facturan.
+- **Mapa:** todos los estados de Brasil coloreados según su facturación.
+
+![Mapa de Brasil con la facturación por estado](img/geografia.png)
+
+Cuanto más oscuro el estado, más facturación. El título se calcula con los datos filtrados: con un año, el porcentaje del Sudeste cambia; con un solo estado, muestra su facturación.
+
+### Vendedores y categorías
+
+Quién vende y qué se vende.
+
+- **Vendedores:** tabla con los 10 vendedores que más facturan.
+- **Categorías:** treemap con las 25 categorías principales. El área de cada caja es proporcional a su facturación.
+
+Esta pestaña no usa el filtro de estado (ver [Filtros](#filtros)).
+
+### Resumen
+
+Una tabla con una fila por estado: pedidos, clientes, facturación y % de entregas con retraso.
+
+- Al hacer clic en una columna, la tabla se ordena por ella. Los números se ordenan como números, no como texto.
+- **Descargar CSV** guarda la misma tabla, con los mismos filtros, separada por `;` y con coma decimal, para abrirla directamente en Excel en español.
+- La columna Clientes no se puede sumar: un cliente que compró desde dos estados cuenta en los dos.
+
+## Mantenimiento: cómo añadir un gráfico
+
+El dashboard separa tres cosas: los filtros (`filtros.py`), los gráficos (`graficos.py`) y la página (`app.py`). Las funciones de los gráficos no saben que existen los filtros: reciben un DataFrame ya filtrado y devuelven una figura. Así una misma función sirve con todos los datos, con un año o con un estado, y se puede probar sin abrir Streamlit.
+
+### Caso 1: las columnas ya están en los CSV
+
+1. **`dashboard/graficos.py`:** escribe una función que reciba un DataFrame y devuelva una figura de Plotly. Si el filtro deja el DataFrame sin filas, devuelve un aviso en lugar de un gráfico roto:
+
+   ```python
+   def grafico_nuevo(df):
+       if df.empty:
+           return _grafico_vacio("Título descriptivo")
+       ...
+       return fig
+   ```
+
+2. **`dashboard/app.py`:** impórtala y llámala dentro de su pestaña con el DataFrame que ya sale de `aplicar_filtros()`:
+
+   ```python
+   with tab_clientes:
+       ...
+       st.plotly_chart(grafico_nuevo(clientes), width="stretch")
+   ```
+
+Para que encaje con el resto del dashboard:
+
+- El título dice la conclusión y se calcula con los datos (un f-string), para que siga siendo cierto al filtrar.
+- Los números van en formato español (`1.234,5`, `R$ 15,7 M`, `37,4 %`), también en el texto que sale al pasar el ratón (`hovertemplate`). En `graficos.py` hay funciones para eso (`_formato_reales()`, `_porcentaje()`, `_miles()`); en `app.py` se usa `numero()` de `src/formato.py`.
+- El color destaca solo lo que dice el título; el resto, en gris o en un tono claro.
+
+Antes de darlo por bueno, pruébalo con los filtros en sus extremos: sin filtros, con un año pequeño (2016) y con un estado pequeño (por ejemplo, RR).
+
+### Caso 2: hace falta una columna nueva
+
+El dashboard solo lee lo que el ETL deja en `output/`, así que el cambio empieza en MySQL:
+
+1. **`queries/<dataset>.sql`:** añade la columna al `SELECT`. El grano no puede cambiar: cada fila tiene que seguir siendo un pedido, una categoría en un mes, etc. Si la columna viene de una tabla con varias filas por pedido (`order_items`, `order_payments`, `order_reviews`), agrégala por `order_id` antes del JOIN; si no, los pedidos se duplican y la facturación se infla.
+2. **`python main.py`:** el ETL vuelve a pasar las validaciones de `src/validacion.py` (sin duplicados en la clave del grano, facturación igual a los pagos, ningún artículo perdido). Si la columna nueva rompe el grano, la validación falla y no se guarda ningún CSV: es la señal de que el JOIN está mal.
+3. **Solo si es un dataset nuevo:** además de su `.sql`, añade su clave de grano a `CLAVES_GRANO` en `src/validacion.py`. Sin clave, el ETL se detiene.
+4. Con la columna ya en el CSV, sigue los pasos del caso 1.
+
+Después de cambiar el ETL, el botón **Actualizar datos** de la barra lateral vuelve a generar los CSV sin salir del dashboard.
