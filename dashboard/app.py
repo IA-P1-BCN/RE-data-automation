@@ -12,6 +12,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 # streamlit run dashboard/app.py solo ve la carpeta dashboard/: añadimos la raíz para importar src/
 sys.path.insert(0, str(RAIZ))
 from src.formato import numero  # noqa: E402 (tiene que ir después del sys.path)
+from dashboard.etl import mostrar_boton_etl  # noqa: E402
 from dashboard.filtros import aplicar_filtros, mostrar_filtros  # noqa: E402
 from dashboard.graficos import (  # noqa: E402
     NOMBRES_ESTADOS, grafico_categorias_treemap, grafico_clientes_recurrentes, grafico_ingresos_ciudad,
@@ -352,6 +353,7 @@ def con_formato(tabla):
 
 # ---------- Página ----------
 
+mostrar_boton_etl(cargar_datos)
 
 # Sin los CSV no hay dashboard: aviso claro y se detiene la página
 faltan = [nombre for nombre in COLUMNAS_FECHA if not (
