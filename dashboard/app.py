@@ -13,6 +13,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 from src.formato import numero  # noqa: E402 (tiene que ir después del sys.path)
 from dashboard.graficos import NOMBRES_ESTADOS  # noqa: E402
+from dashboard.etl import mostrar_boton_etl  # noqa: E402
 
 CARPETA_OUTPUT = RAIZ / "output"
 
@@ -291,6 +292,7 @@ def con_formato(tabla):
 
 # ---------- Página ----------
 
+mostrar_boton_etl(cargar_datos)
 
 # Sin los CSV no hay dashboard: aviso claro y se detiene la página
 faltan = [nombre for nombre in COLUMNAS_FECHA if not (
