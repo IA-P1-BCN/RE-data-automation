@@ -66,6 +66,8 @@ pip install -r requirements.txt
 
 ## Uso
 
+Los dos comandos se ejecutan desde la raíz del proyecto (`RE-data-automation/`): Streamlit solo lee los colores de `.streamlit/config.toml` desde la carpeta donde se lanza.
+
 ```bash
 # 1. Ejecutar el pipeline: MySQL → validaciones → output/*.csv
 python main.py
@@ -97,7 +99,7 @@ Listo: 4 CSV en output/ (200.213 filas) en 7,1 s.
 
 ## La automatización
 
-Un solo comando, `python main.py`, rehace todos los datos del dashboard. Se puede ejecutar tantas veces como haga falta: cada ejecución sobrescribe los CSV, sin duplicar nada.
+Un solo comando, `python main.py`, rehace todos los datos del dashboard. También se puede lanzar desde el propio dashboard con el botón **Actualizar datos**. Se puede ejecutar tantas veces como haga falta: cada ejecución sobrescribe los CSV, sin duplicar nada.
 
 | Pieza | Qué hace |
 |---|---|
@@ -107,6 +109,7 @@ Un solo comando, `python main.py`, rehace todos los datos del dashboard. Se pued
 | `src/validacion.py` | Las validaciones del grano (ver más abajo). Si una falla, se detiene el ETL y no se escribe ningún CSV: `output/` conserva los datos de la última ejecución correcta. |
 | `main.py` | Punto de entrada: muestra el progreso y el tiempo, y traduce los errores esperados en un mensaje con la acción a seguir. Termina con código 0 si todo va bien y 1 si falla, para poder automatizarlo. |
 | `dashboard/app.py` | Lee los CSV una sola vez (caché) y pinta KPIs, gráficos y filtros. Si faltan los CSV, avisa de que hay que ejecutar `python main.py`. |
+| `dashboard/etl.py` | Botón **Actualizar datos** de la barra lateral: lanza el mismo `main.py`, limpia la caché y muestra el resultado (o el error) debajo del botón. |
 
 Errores que explica `main.py`:
 
@@ -139,6 +142,7 @@ RE-data-automation/
 │   ├── app.py               dashboard de Streamlit
 │   ├── graficos.py          funciones de los gráficos (DataFrame → figura)
 │   ├── filtros.py           filtros de año y estado de la barra lateral
+│   ├── etl.py               botón "Actualizar datos" (vuelve a ejecutar main.py)
 │   ├── data/
 │   │   └── brasil_estados.geojson   contorno de los 27 estados para el mapa
 │   └── README.md            guía del dashboard
@@ -177,7 +181,7 @@ Valores con el dataset completo, sin filtros del dashboard.
 
 - **Pedidos excluidos:** quitamos los pedidos `canceled` y `unavailable` (R$ 269.735, el 1,7 % de los pagos) porque no son ventas reales: son pedidos que no se completaron. Se aplica el mismo filtro `order_status NOT IN ('canceled', 'unavailable')` en las cuatro consultas y en la validación. Los pedidos `shipped`, `invoiced`, `processing`, `created` y `approved` se mantienen como ventas en curso.
 - **Pedidos sin pago:** hay 1 pedido sin registro en `order_payments`. No lo borramos: usamos `LEFT JOIN` con los pagos agregados y `COALESCE(total_pagado, 0)`.
-- **Retraso:** un pedido llega con retraso si `order_delivered_customer_date > order_estimated_delivery_date`. Solo se calcula en pedidos `delivered` con fecha de entrega (7.826 de 96.470). Hay 8 pedidos `delivered` sin fecha de entrega: quedan fuera del KPI y el ETL los muestra como aviso de calidad de datos.
+- **Retraso:** un pedido llega con retraso si `order_delivered_customer_date > order_estimated_delivery_date`. Solo se calcula en pedidos `delivered` con fecha de entrega (7.826 con retraso de 96.470 entregados). Hay 8 pedidos `delivered` sin fecha de entrega: quedan fuera del KPI y el ETL los muestra como aviso de calidad de datos.
 - **Categorías:** 610 productos no tienen categoría y 2 categorías (`pc_gamer` y `portateis_cozinha_e_preparadores_de_alimentos`) no tienen traducción. Usamos `COALESCE(nombre_en_inglés, nombre_original, 'sin_categoria')` con `LEFT JOIN` a `categoria_traduccion`, para no perder ningún artículo.
 - **Facturación en `catalogo_productos` y `vendedores`:** se calcula con `SUM(price)` (sin flete ni intereses), por eso su total no coincide con la facturación de pagos. Es intencionado.
 - **Filtro de estado en el dashboard:** solo afecta a `clientes_actividad` y `entregas_retrasos`, que tienen el estado del cliente. `catalogo_productos` y `vendedores` no lo tienen; el dashboard lo indica con una nota bajo el filtro.
