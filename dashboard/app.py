@@ -12,6 +12,11 @@ RAIZ = Path(__file__).resolve().parent.parent
 # streamlit run dashboard/app.py solo ve la carpeta dashboard/: añadimos la raíz para importar src/
 sys.path.insert(0, str(RAIZ))
 from src.formato import numero  # noqa: E402 (tiene que ir después del sys.path)
+from dashboard.filtros import aplicar_filtros, mostrar_filtros  # noqa: E402
+from dashboard.graficos import (  # noqa: E402
+    grafico_categorias_treemap, grafico_clientes_recurrentes, grafico_ingresos_ciudad,
+    grafico_ingresos_estado, grafico_mapa_estados, grafico_pedidos_dia_hora, tabla_vendedores_html,
+)
 
 CARPETA_OUTPUT = RAIZ / "output"
 
@@ -26,6 +31,15 @@ COLUMNAS_FECHA = {
 
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
          "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+
+def marcas_meses(meses):
+    """Marcas del eje X en español, una por trimestre: 'ene 2017', 'abr 2017'...
+    (Plotly escribe las fechas en inglés: 'Jan 2017')."""
+    trimestres = [m for m in meses if m.month in (1, 4, 7, 10)]
+    return ([m.to_timestamp() for m in trimestres],
+            [f"{MESES_CORTOS[m.month - 1]} {m.year}" for m in trimestres])
 
 # Mínimo de pedidos en un mes para calcular su variación o sus métricas mensuales. Por debajo,
 # un solo pedido mueve demasiado el resultado (5 pedidos -> 0 = -100 %; 1 retraso de 1 = 100 %).
@@ -37,6 +51,31 @@ COLOR_LINEA = "#012169"  # mismo azul que COLOR_PRINCIPAL de graficos.py (Esra)
 COLOR_REFERENCIA = "#8a909b"  # gris: líneas de referencia (media), que no compitan con los datos
 
 st.set_page_config(page_title="Olist", layout="wide")
+
+# Estilo de la página: KPIs en tarjetas y pestañas con aspecto de botón (la elegida en azul oscuro).
+# Mismos colores que los gráficos: azul oscuro #012169 (COLOR_PRINCIPAL de graficos.py).
+ESTILO_PAGINA = """
+<style>
+[data-testid="stMetric"] {
+    background-color: #eaf0f8; border: 1px solid #c9d6ea;
+    border-radius: 10px; padding: 14px 18px;
+}
+[data-testid="stMetricLabel"] p { font-size: 1.05rem; font-weight: 700; color: #012169; }
+/* Etiquetas largas ("Entregas con retraso") en dos líneas en vez de cortarse con "..." */
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * {
+    white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
+}
+[data-testid="stTab"] {
+    background-color: #eaf0f8; border-radius: 8px;
+    padding: 10px 24px; margin-right: 12px;
+}
+[data-testid="stTab"] p { font-size: 1.2rem; font-weight: 700; color: #012169; }
+[data-testid="stTab"][aria-selected="true"] { background-color: #012169; }
+[data-testid="stTab"][aria-selected="true"] p { color: white; }
+/* Aire entre gráficos: cada uno se lee como un bloque separado */
+[data-testid="stPlotlyChart"] { margin-bottom: 3rem; }
+</style>
+"""
 
 
 # ---------- Carga de datos (#12) ----------
@@ -194,7 +233,18 @@ def grafico_ventas(serie, mes):
     fig.update_yaxes(tickprefix="R$ ", row=2, col=1)
     fig.update_layout(title=titulo, showlegend=False, height=550,
                       # separators: formato español
-                      separators=",.", margin=dict(t=90))
+                      separators=",.", margin=dict(t=90),
+                      font=dict(color="#1a1a1a", size=13))  # ejes y títulos de panel en oscuro (no grises)
+    # El tema de Streamlit pone los ejes en gris: el color se fija en los propios ejes
+    fig.update_xaxes(tickfont=dict(color="#1a1a1a", size=13))
+    valores, textos = marcas_meses(serie.index)
+    fig.update_xaxes(tickvals=valores, ticktext=textos)
+    fig.update_yaxes(tickfont=dict(color="#1a1a1a", size=13))
+    # Títulos como en los demás gráficos: centrados y grandes; los de cada panel, un poco más grandes
+    fig.update_layout(title_x=0.5, title_xanchor="center", title_font_size=22)
+    for anotacion in fig.layout.annotations:  # títulos de panel; la etiqueta "media" se queda igual
+        if not anotacion.text.startswith("media"):
+            anotacion.font.size = 16
     return fig
 
 
@@ -245,7 +295,18 @@ def grafico_entregas(serie, mes, retraso_medio):
     fig.update_yaxes(rangemode="tozero")
     fig.update_yaxes(ticksuffix=" %", row=2, col=1)
     fig.update_layout(title=titulo, showlegend=False, height=550,
-                      separators=",.", margin=dict(t=90))
+                      separators=",.", margin=dict(t=90),
+                      font=dict(color="#1a1a1a", size=13))  # ejes y títulos de panel en oscuro (no grises)
+    # El tema de Streamlit pone los ejes en gris: el color se fija en los propios ejes
+    fig.update_xaxes(tickfont=dict(color="#1a1a1a", size=13))
+    valores, textos = marcas_meses(serie.index)
+    fig.update_xaxes(tickvals=valores, ticktext=textos)
+    fig.update_yaxes(tickfont=dict(color="#1a1a1a", size=13))
+    # Títulos como en los demás gráficos: centrados y grandes; los de cada panel, un poco más grandes
+    fig.update_layout(title_x=0.5, title_xanchor="center", title_font_size=22)
+    for anotacion in fig.layout.annotations:  # títulos de panel; la etiqueta "media" se queda igual
+        if not anotacion.text.startswith("media"):
+            anotacion.font.size = 16
     return fig
 
 
@@ -264,12 +325,15 @@ if faltan:
 
 datos = cargar_datos()
 
-st.title("Olist")
+st.title("Olist · Comercio electrónico en Brasil (2016-2018)")
+st.html(ESTILO_PAGINA)
 
-# Datos sobre los que se calculan los KPIs. Cuando estén los filtros (#18), aquí irán los filtrados.
-clientes = datos["clientes_actividad"]
-entregas = datos["entregas_retrasos"]
-anio_filtro = None
+# Filtros de la barra lateral (#18): todo lo que sigue usa los datos filtrados.
+# ultimo_mes_completo() sigue recibiendo datos["clientes_actividad"] SIN filtrar.
+anio_filtro, estado_filtro = mostrar_filtros(datos)
+filtrados = aplicar_filtros(datos, anio_filtro, estado_filtro)
+clientes = filtrados["clientes_actividad"]
+entregas = filtrados["entregas_retrasos"]
 
 if clientes.empty:
     st.info("No hay pedidos para este filtro.")
@@ -329,18 +393,46 @@ col4.metric(
           if total["retraso"] is not None else "No hay pedidos entregados con este filtro"),
 )
 
-st.plotly_chart(grafico_ventas(serie_ventas(clientes), mes))
+# Gráficos en pestañas, una por tema: la página no se hace eterna y en la presentación
+# se puede ir pestaña a pestaña. width="stretch": cada gráfico se adapta al ancho de la pantalla.
+st.write("")  # aire entre las tarjetas de KPIs y las pestañas
+tab_tiempo, tab_clientes, tab_geo, tab_vendedores = st.tabs(
+    [":material/trending_up: Evolución", ":material/group: Clientes",
+     ":material/map: Geografía", ":material/storefront: Vendedores y categorías"])
 
-# Entregas: aviso en lugar de gráfico vacío, sin st.stop() para no cortar el resto de la página
-serie_ent = serie_entregas(entregas) if not entregas.empty else None
-if serie_ent is None or serie_ent["retraso"].isna().all():
-    st.info(f"Sin gráfico de entregas: ningún mes llega a {MINIMO_PEDIDOS_MES} "
-            "pedidos entregados con este filtro.")
-else:
-    st.plotly_chart(grafico_entregas(serie_ent, mes, total["retraso"]))
+with tab_tiempo:
+    st.plotly_chart(grafico_ventas(serie_ventas(clientes), mes), width="stretch")
 
-st.caption(
-    f"Los gráficos llegan hasta {MESES[mes.month - 1]} {mes.year}, el último mes completo: "
-    "los meses con datos incompletos no se muestran. "
-    f"En entregas, los meses con menos de {MINIMO_PEDIDOS_MES} pedidos entregados quedan como hueco."
-)
+    # Entregas: aviso en lugar de gráfico vacío, sin st.stop() para no cortar el resto de la página
+    serie_ent = serie_entregas(entregas) if not entregas.empty else None
+    if serie_ent is None or serie_ent["retraso"].isna().all():
+        st.info(f"Sin gráfico de entregas: ningún mes llega a {MINIMO_PEDIDOS_MES} "
+                "pedidos entregados con este filtro.")
+    else:
+        st.plotly_chart(grafico_entregas(serie_ent, mes, total["retraso"]), width="stretch")
+
+    st.caption(
+        f"Los gráficos llegan hasta {MESES[mes.month - 1]} {mes.year}, el último mes completo: "
+        "los meses con datos incompletos no se muestran. "
+        f"En entregas, los meses con menos de {MINIMO_PEDIDOS_MES} pedidos entregados quedan como hueco."
+    )
+
+with tab_clientes:
+    st.plotly_chart(grafico_pedidos_dia_hora(clientes), width="stretch")
+    st.plotly_chart(grafico_clientes_recurrentes(clientes), width="stretch")
+
+with tab_geo:
+    # Uno debajo de otro: en dos columnas los títulos no caben en un portátil o un proyector
+    st.plotly_chart(grafico_ingresos_estado(clientes), width="stretch")
+    st.plotly_chart(grafico_ingresos_ciudad(clientes), width="stretch")
+    st.plotly_chart(grafico_mapa_estados(clientes), width="stretch")
+
+with tab_vendedores:
+    vendedores = filtrados["vendedores"]
+    catalogo = filtrados["catalogo_productos"]
+    if estado_filtro is not None:
+        st.caption("El filtro de estado no se aplica aquí: vendedores y catálogo muestran todos los estados.")
+    st.html(tabla_vendedores_html(vendedores))
+    st.write("")  # aire entre la tabla y el treemap
+    st.write("")
+    st.plotly_chart(grafico_categorias_treemap(catalogo), width="stretch")

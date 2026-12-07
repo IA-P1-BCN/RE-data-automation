@@ -16,18 +16,18 @@ ESTILO_FILTROS = """
 <style>
 /* Streamlit 1.67 ya no usa data-baseweb: se apunta a sus data-testid */
 section[data-testid="stSidebar"] [data-testid="stSelectbox"] * {
-    font-size: 18px !important;
+    font-size: 16px !important;
     color: #1a1a1a !important;               /* texto casi negro (COLOR_TEXTO) */
     -webkit-text-fill-color: #1a1a1a;
     font-weight: 600;        /* el valor elegido es un campo de texto: Chrome/Safari usan esto */
 }
 section[data-testid="stSidebar"] [data-testid="stSelectbox"] div:has(> input) {
-    min-height: 48px;
+    min-height: 44px;
     border: 2px solid #012169 !important;   /* azul oscuro (COLOR_PRINCIPAL) */
     border-radius: 8px;
 }
 [data-testid="stSelectboxVirtualDropdown"] * {
-    font-size: 17px !important;
+    font-size: 16px !important;
     color: #1a1a1a !important;
     font-weight: 500;
 }
