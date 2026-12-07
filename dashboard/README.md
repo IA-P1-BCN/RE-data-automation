@@ -91,7 +91,7 @@ El título del gráfico compara agosto 2018 con julio 2018, igual que las flecha
 Cuándo compran los clientes y cuántos vuelven.
 
 - **Pedidos por día y hora:** mapa de calor con el día de la semana en las filas y la hora de compra en las columnas.
-- **Clientes recurrentes:** qué parte de los clientes compra una sola vez y qué parte repite. Se cuenta por `customer_unique_id`, la persona real.
+- **Clientes recurrentes:** qué parte de los clientes compra una sola vez y qué parte repite, en número de clientes y en facturación. Se cuenta por `customer_unique_id`, la persona real. Con todos los datos, el 3 % de los clientes que repite genera el 6 % de la facturación.
 
 ### Geografía
 
@@ -110,7 +110,7 @@ Cuanto más oscuro el estado, más facturación. El título se calcula con los d
 Quién vende y qué se vende.
 
 - **Vendedores:** tabla con los 10 vendedores que más facturan.
-- **Categorías:** treemap con las 25 categorías principales. El área de cada caja es proporcional a su facturación.
+- **Categorías:** treemap con las 25 categorías principales y el resto agrupado en "Otros". El área de cada caja es proporcional a su facturación; la categoría que más factura va en azul oscuro y "Otros" en gris.
 
 Esta pestaña no usa el filtro de estado (ver [Filtros](#filtros)).
 
