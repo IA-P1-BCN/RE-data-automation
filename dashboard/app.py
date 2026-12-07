@@ -12,7 +12,11 @@ RAIZ = Path(__file__).resolve().parent.parent
 # streamlit run dashboard/app.py solo ve la carpeta dashboard/: añadimos la raíz para importar src/
 sys.path.insert(0, str(RAIZ))
 from src.formato import numero  # noqa: E402 (tiene que ir después del sys.path)
-from dashboard.graficos import NOMBRES_ESTADOS  # noqa: E402
+from dashboard.filtros import aplicar_filtros, mostrar_filtros  # noqa: E402
+from dashboard.graficos import (  # noqa: E402
+    NOMBRES_ESTADOS, grafico_categorias_treemap, grafico_clientes_recurrentes, grafico_ingresos_ciudad,
+    grafico_ingresos_estado, grafico_mapa_estados, grafico_pedidos_dia_hora, tabla_vendedores_html,
+)
 
 CARPETA_OUTPUT = RAIZ / "output"
 
@@ -27,6 +31,16 @@ COLUMNAS_FECHA = {
 
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
          "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+
+def marcas_meses(meses):
+    """Marcas del eje X en español, una por trimestre: 'ene 2017', 'abr 2017'...
+    (Plotly escribe las fechas en inglés: 'Jan 2017'). Con menos de 6 meses (p. ej. 2016,
+    sep-dic), una por mes: por trimestre solo saldría 'oct 2016' (revisión #47)."""
+    marcas = list(meses) if len(meses) < 6 else [m for m in meses if m.month in (1, 4, 7, 10)]
+    return ([m.to_timestamp() for m in marcas],
+            [f"{MESES_CORTOS[m.month - 1]} {m.year}" for m in marcas])
 
 # Mínimo de pedidos en un mes para calcular su variación o sus métricas mensuales. Por debajo,
 # un solo pedido mueve demasiado el resultado (5 pedidos -> 0 = -100 %; 1 retraso de 1 = 100 %).
@@ -38,6 +52,31 @@ COLOR_LINEA = "#012169"  # mismo azul que COLOR_PRINCIPAL de graficos.py (Esra)
 COLOR_REFERENCIA = "#8a909b"  # gris: líneas de referencia (media), que no compitan con los datos
 
 st.set_page_config(page_title="Olist", layout="wide")
+
+# Estilo de la página: KPIs en tarjetas y pestañas con aspecto de botón (la elegida en azul oscuro).
+# Mismos colores que los gráficos: azul oscuro #012169 (COLOR_PRINCIPAL de graficos.py).
+ESTILO_PAGINA = """
+<style>
+[data-testid="stMetric"] {
+    background-color: #eaf0f8; border: 1px solid #c9d6ea;
+    border-radius: 10px; padding: 14px 18px;
+}
+[data-testid="stMetricLabel"] p { font-size: 1.05rem; font-weight: 700; color: #012169; }
+/* Etiquetas largas ("Entregas con retraso") en dos líneas en vez de cortarse con "..." */
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * {
+    white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
+}
+[data-testid="stTab"] {
+    background-color: #eaf0f8; border-radius: 8px;
+    padding: 8px 14px; margin-right: 0;  /* 5 pestañas en un portátil sin flecha de desplazamiento */
+}
+[data-testid="stTab"] p { font-size: 1.1rem; font-weight: 700; color: #012169; }
+[data-testid="stTab"][aria-selected="true"] { background-color: #012169; }
+[data-testid="stTab"][aria-selected="true"] p { color: white; }
+/* Aire entre gráficos: cada uno se lee como un bloque separado */
+[data-testid="stPlotlyChart"] { margin-bottom: 3rem; }
+</style>
+"""
 
 
 # ---------- Carga de datos (#12) ----------
@@ -195,7 +234,18 @@ def grafico_ventas(serie, mes):
     fig.update_yaxes(tickprefix="R$ ", row=2, col=1)
     fig.update_layout(title=titulo, showlegend=False, height=550,
                       # separators: formato español
-                      separators=",.", margin=dict(t=90))
+                      separators=",.", margin=dict(t=90),
+                      font=dict(color="#1a1a1a", size=13))  # ejes y títulos de panel en oscuro (no grises)
+    # El tema de Streamlit pone los ejes en gris: el color se fija en los propios ejes
+    fig.update_xaxes(tickfont=dict(color="#1a1a1a", size=13))
+    valores, textos = marcas_meses(serie.index)
+    fig.update_xaxes(tickvals=valores, ticktext=textos)
+    fig.update_yaxes(tickfont=dict(color="#1a1a1a", size=13))
+    # Títulos como en los demás gráficos: centrados y grandes; los de cada panel, un poco más grandes
+    fig.update_layout(title_x=0.5, title_xanchor="center", title_font_size=22)
+    for anotacion in fig.layout.annotations:  # títulos de panel; la etiqueta "media" se queda igual
+        if not anotacion.text.startswith("media"):
+            anotacion.font.size = 16
     return fig
 
 
@@ -246,7 +296,18 @@ def grafico_entregas(serie, mes, retraso_medio):
     fig.update_yaxes(rangemode="tozero")
     fig.update_yaxes(ticksuffix=" %", row=2, col=1)
     fig.update_layout(title=titulo, showlegend=False, height=550,
-                      separators=",.", margin=dict(t=90))
+                      separators=",.", margin=dict(t=90),
+                      font=dict(color="#1a1a1a", size=13))  # ejes y títulos de panel en oscuro (no grises)
+    # El tema de Streamlit pone los ejes en gris: el color se fija en los propios ejes
+    fig.update_xaxes(tickfont=dict(color="#1a1a1a", size=13))
+    valores, textos = marcas_meses(serie.index)
+    fig.update_xaxes(tickvals=valores, ticktext=textos)
+    fig.update_yaxes(tickfont=dict(color="#1a1a1a", size=13))
+    # Títulos como en los demás gráficos: centrados y grandes; los de cada panel, un poco más grandes
+    fig.update_layout(title_x=0.5, title_xanchor="center", title_font_size=22)
+    for anotacion in fig.layout.annotations:  # títulos de panel; la etiqueta "media" se queda igual
+        if not anotacion.text.startswith("media"):
+            anotacion.font.size = 16
     return fig
 
 
@@ -304,97 +365,147 @@ if faltan:
 
 datos = cargar_datos()
 
-st.title("Olist")
+st.title("Olist · Comercio electrónico en Brasil (2016-2018)")
+st.html(ESTILO_PAGINA)
 
-# Datos sobre los que se calculan los KPIs. Cuando estén los filtros (#18), aquí irán los filtrados.
-clientes = datos["clientes_actividad"]
-entregas = datos["entregas_retrasos"]
-anio_filtro = None
+# Filtros de la barra lateral (#18): todo lo que sigue usa los datos filtrados.
+# ultimo_mes_completo() sigue recibiendo datos["clientes_actividad"] SIN filtrar.
+anio_filtro, estado_filtro = mostrar_filtros(datos)
+filtrados = aplicar_filtros(datos, anio_filtro, estado_filtro)
+clientes = filtrados["clientes_actividad"]
+entregas = filtrados["entregas_retrasos"]
 
-if clientes.empty:
-    st.info("No hay pedidos para este filtro.")
-    st.stop()
-
-total = calcular_kpis(clientes, entregas)
-mes = ultimo_mes_completo(datos["clientes_actividad"], anio_filtro)
-actual = calcular_kpis(del_mes(clientes, mes), del_mes(entregas, mes))
-anterior = calcular_kpis(del_mes(clientes, mes - 1),
-                         del_mes(entregas, mes - 1))
-
-# Flechas solo si los dos meses tienen pedidos suficientes para que el % signifique algo
-comparable = (actual["pedidos"] >= MINIMO_PEDIDOS_MES
-              and anterior["pedidos"] >= MINIMO_PEDIDOS_MES)
-
-# Qué significan los números, ANTES de leerlos (revisión de Esra en la #41):
-# el valor es el total del periodo; la flecha, solo el último mes completo frente al anterior
-primer_anio, ultimo_anio = clientes["anio"].min(), clientes["anio"].max()
-if primer_anio == ultimo_anio:
-    periodo = str(primer_anio)
+# Sin pedidos con este filtro (p. ej. 2016 + Amapá): aviso en lo que usa clientes, pero la página
+# NO se para (revisión #44): vendedores y catálogo no dependen del filtro de estado y se siguen viendo.
+hay_pedidos = not clientes.empty
+AVISO_SIN_PEDIDOS = "No hay pedidos de clientes para este filtro."
+if not hay_pedidos:
+    st.info(AVISO_SIN_PEDIDOS + " La pestaña de vendedores y categorías sigue disponible.")
 else:
-    periodo = f"{primer_anio} a {ultimo_anio}"
-explicacion = f"Totales de {periodo}"
-mes_texto = f"{MESES[mes.month - 1]} {mes.year}"
-anterior_texto = f"{MESES[(mes - 1).month - 1]} {(mes - 1).year}"
-if comparable:
-    explicacion += f" · flechas: {mes_texto} frente a {anterior_texto}"
-else:
-    explicacion += (f" · sin flechas: {mes_texto} o {anterior_texto} "
-                    f"tiene menos de {MINIMO_PEDIDOS_MES} pedidos")
-st.markdown(explicacion + ".")
 
-# Fila de KPIs: un número primero (norma 1), comparado con el mes anterior (norma 2)
-col1, col2, col3, col4 = st.columns(4)
-col1.metric(
-    "Facturación", f"R$ {compacto(total['facturacion'])}",
-    delta=variacion_pct(actual["facturacion"],
-                        anterior["facturacion"]) if comparable else None,
-    help=f"R$ {numero(total['facturacion'], 2)} (sin pedidos cancelados ni indisponibles)",
-)
-col2.metric(
-    "Pedidos", compacto(total["pedidos"]),
-    delta=variacion_pct(actual["pedidos"], anterior["pedidos"]) if comparable else None,
-    help=f"{numero(total['pedidos'])} pedidos",
-)
-col3.metric(
-    "Ticket medio", f"R$ {compacto(total['ticket'])}",
-    delta=variacion_pct(actual["ticket"], anterior["ticket"]) if comparable else None,
-    help=f"R$ {numero(total['ticket'], 2)} = facturación / pedidos",
-)
-col4.metric(
-    "Entregas con retraso",
-    f"{numero(total['retraso'], 1)} %" if total["retraso"] is not None else "n/d",
-    delta=variacion_pp(actual["retraso"], anterior["retraso"]) if comparable else None,
-    delta_color="inverse",  # subir es malo: en rojo
-    help=(f"{numero(total['retraso'], 2)} % de {numero(len(entregas))} pedidos entregados"
-          if total["retraso"] is not None else "No hay pedidos entregados con este filtro"),
-)
+    total = calcular_kpis(clientes, entregas)
+    mes = ultimo_mes_completo(datos["clientes_actividad"], anio_filtro)
+    actual = calcular_kpis(del_mes(clientes, mes), del_mes(entregas, mes))
+    anterior = calcular_kpis(del_mes(clientes, mes - 1),
+                             del_mes(entregas, mes - 1))
 
-st.plotly_chart(grafico_ventas(serie_ventas(clientes), mes))
+    # Flechas solo si los dos meses tienen pedidos suficientes para que el % signifique algo
+    comparable = (actual["pedidos"] >= MINIMO_PEDIDOS_MES
+                  and anterior["pedidos"] >= MINIMO_PEDIDOS_MES)
 
-# Entregas: aviso en lugar de gráfico vacío, sin st.stop() para no cortar el resto de la página
-serie_ent = serie_entregas(entregas) if not entregas.empty else None
-if serie_ent is None or serie_ent["retraso"].isna().all():
-    st.info(f"Sin gráfico de entregas: ningún mes llega a {MINIMO_PEDIDOS_MES} "
-            "pedidos entregados con este filtro.")
-else:
-    st.plotly_chart(grafico_entregas(serie_ent, mes, total["retraso"]))
+    # Qué significan los números, ANTES de leerlos (revisión de Esra en la #41):
+    # el valor es el total del periodo; la flecha, solo el último mes completo frente al anterior
+    primer_anio, ultimo_anio = clientes["anio"].min(), clientes["anio"].max()
+    if primer_anio == ultimo_anio:
+        periodo = str(primer_anio)
+    else:
+        periodo = f"{primer_anio} a {ultimo_anio}"
+    explicacion = f"Totales de {periodo}"
+    mes_texto = f"{MESES[mes.month - 1]} {mes.year}"
+    anterior_texto = f"{MESES[(mes - 1).month - 1]} {(mes - 1).year}"
+    if comparable:
+        explicacion += f" · flechas: {mes_texto} frente a {anterior_texto}"
+    else:
+        explicacion += (f" · sin flechas: {mes_texto} o {anterior_texto} "
+                        f"tiene menos de {MINIMO_PEDIDOS_MES} pedidos")
+    st.markdown(explicacion + ".")
 
-st.caption(
-    f"Los gráficos llegan hasta {MESES[mes.month - 1]} {mes.year}, el último mes completo: "
-    "los meses con datos incompletos no se muestran. "
-    f"En entregas, los meses con menos de {MINIMO_PEDIDOS_MES} pedidos entregados quedan como hueco."
-)
+    # Fila de KPIs: un número primero (norma 1), comparado con el mes anterior (norma 2)
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric(
+        "Facturación", f"R$ {compacto(total['facturacion'])}",
+        delta=variacion_pct(actual["facturacion"],
+                            anterior["facturacion"]) if comparable else None,
+        help=f"R$ {numero(total['facturacion'], 2)} (sin pedidos cancelados ni indisponibles)",
+    )
+    col2.metric(
+        "Pedidos", compacto(total["pedidos"]),
+        delta=variacion_pct(actual["pedidos"], anterior["pedidos"]) if comparable else None,
+        help=f"{numero(total['pedidos'])} pedidos",
+    )
+    col3.metric(
+        "Ticket medio", f"R$ {compacto(total['ticket'])}",
+        delta=variacion_pct(actual["ticket"], anterior["ticket"]) if comparable else None,
+        help=f"R$ {numero(total['ticket'], 2)} = facturación / pedidos",
+    )
+    col4.metric(
+        "Entregas con retraso",
+        f"{numero(total['retraso'], 1)} %" if total["retraso"] is not None else "n/d",
+        delta=variacion_pp(actual["retraso"], anterior["retraso"]) if comparable else None,
+        delta_color="inverse",  # subir es malo: en rojo
+        help=(f"{numero(total['retraso'], 2)} % de {numero(len(entregas))} pedidos entregados"
+              if total["retraso"] is not None else "No hay pedidos entregados con este filtro"),
+    )
 
+# Gráficos en pestañas, una por tema: la página no se hace eterna y en la presentación
+# se puede ir pestaña a pestaña. width="stretch": cada gráfico se adapta al ancho de la pantalla.
+st.write("")  # aire entre las tarjetas de KPIs y las pestañas
+tab_tiempo, tab_clientes, tab_geo, tab_vendedores, tab_resumen = st.tabs(
+    [":material/trending_up: Evolución", ":material/group: Clientes",
+     ":material/map: Geografía", ":material/storefront: Vendedores y categorías",
+     ":material/table_chart: Resumen"])
 
-st.subheader("Resumen por estado")
-tabla = tabla_estados(clientes, entregas)
-st.dataframe(con_formato(tabla), hide_index=True)
-st.caption(
-    "Un cliente que compró desde dos estados cuenta en los dos: "
-    "la columna Clientes no se puede sumar para obtener el total."
-)
-# Mismo DataFrame que la tabla: mismas filas y mismos filtros. ; y coma decimal para abrirlo en Excel en español
-st.download_button(
-    "Descargar CSV", file_name="resumen_estados.csv", mime="text/csv",
-    data=tabla.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
-)
+with tab_tiempo:
+    if not hay_pedidos:
+        st.info(AVISO_SIN_PEDIDOS)
+    else:
+        st.plotly_chart(grafico_ventas(serie_ventas(clientes), mes), width="stretch")
+
+        # Entregas: aviso en lugar de gráfico vacío, sin st.stop() para no cortar el resto de la página
+        serie_ent = serie_entregas(entregas) if not entregas.empty else None
+        if serie_ent is None or serie_ent["retraso"].isna().all():
+            st.info(f"Sin gráfico de entregas: ningún mes llega a {MINIMO_PEDIDOS_MES} "
+                    "pedidos entregados con este filtro.")
+        else:
+            st.plotly_chart(grafico_entregas(serie_ent, mes, total["retraso"]), width="stretch")
+
+        st.caption(
+            f"Los gráficos llegan hasta {MESES[mes.month - 1]} {mes.year}, el último mes completo: "
+            "los meses con datos incompletos no se muestran. "
+            f"En entregas, los meses con menos de {MINIMO_PEDIDOS_MES} pedidos entregados quedan como hueco."
+        )
+
+with tab_clientes:
+    if not hay_pedidos:
+        st.info(AVISO_SIN_PEDIDOS)
+    else:
+        st.plotly_chart(grafico_pedidos_dia_hora(clientes), width="stretch")
+        st.plotly_chart(grafico_clientes_recurrentes(clientes), width="stretch")
+
+with tab_geo:
+    if not hay_pedidos:
+        st.info(AVISO_SIN_PEDIDOS)
+    else:
+        # Uno debajo de otro: en dos columnas los títulos no caben en un portátil o un proyector.
+        # Con un solo estado elegido, el gráfico de estados repite lo que dice el mapa: se oculta.
+        if estado_filtro is None:
+            st.plotly_chart(grafico_ingresos_estado(clientes), width="stretch")
+        st.plotly_chart(grafico_ingresos_ciudad(clientes), width="stretch")
+        st.plotly_chart(grafico_mapa_estados(clientes), width="stretch")
+
+with tab_vendedores:
+    vendedores = filtrados["vendedores"]
+    catalogo = filtrados["catalogo_productos"]
+    if estado_filtro is not None:
+        st.caption("El filtro de estado no se aplica aquí: vendedores y catálogo muestran todos los estados.")
+    st.html(tabla_vendedores_html(vendedores))
+    st.write("")  # aire entre la tabla y el treemap
+    st.write("")
+    st.plotly_chart(grafico_categorias_treemap(catalogo), width="stretch")
+
+with tab_resumen:
+    if not hay_pedidos:
+        st.info(AVISO_SIN_PEDIDOS)
+    else:
+        # Tabla de la #19: un estado por fila, ordenable (los valores siguen siendo números)
+        tabla = tabla_estados(clientes, entregas)
+        st.dataframe(con_formato(tabla), hide_index=True)
+        st.caption(
+            "Un cliente que compró desde dos estados cuenta en los dos: "
+            "la columna Clientes no se puede sumar para obtener el total."
+        )
+        # Mismo DataFrame que la tabla: mismas filas y mismos filtros. ; y coma decimal para abrirlo en Excel en español
+        st.download_button(
+            "Descargar CSV", file_name="resumen_estados.csv", mime="text/csv",
+            data=tabla.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
+        )
