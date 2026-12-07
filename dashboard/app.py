@@ -12,6 +12,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 # streamlit run dashboard/app.py solo ve la carpeta dashboard/: añadimos la raíz para importar src/
 sys.path.insert(0, str(RAIZ))
 from src.formato import numero  # noqa: E402 (tiene que ir después del sys.path)
+from dashboard.graficos import NOMBRES_ESTADOS  # noqa: E402
 
 CARPETA_OUTPUT = RAIZ / "output"
 
@@ -249,6 +250,45 @@ def grafico_entregas(serie, mes, retraso_medio):
     return fig
 
 
+# ---------- Tabla resumen (#19) ----------
+
+# Nombres para mostrar (y para el CSV descargado)
+COLUMNAS_TABLA = {"nombre": "Estado", "estado": "Sigla", "pedidos": "Pedidos", "clientes": "Clientes",
+                  "facturacion": "Facturación (R$)", "retraso": "% con retraso"}
+
+
+def tabla_estados(clientes, entregas):
+    """Resumen por estado. Grano: un estado. Los números se quedan numéricos para que la tabla
+    ordene bien; el formato español se aplica solo al mostrarla (con_formato)."""
+    ventas = clientes.groupby("estado").agg(
+        pedidos=("order_id", "size"),
+        # customer_id cambia en cada pedido (decisión #3)
+        clientes=("customer_unique_id", "nunique"),
+        facturacion=("total_pagado", "sum"),
+    ).reset_index()
+    # Retraso agregado por estado ANTES del merge: las dos tablas tienen una fila por estado
+    retraso = (entregas.groupby("estado")[
+               "retraso"].mean() * 100).rename("retraso").reset_index()
+    # left: un estado con pedidos pero sin entregas se queda, con el retraso en NaN
+    tabla = ventas.merge(retraso, on="estado", how="left")
+    tabla.insert(0, "nombre", tabla["estado"].map(NOMBRES_ESTADOS))
+    tabla["facturacion"] = tabla["facturacion"].round(2)
+    tabla["retraso"] = tabla["retraso"].round(1)
+    # norma 7: el ranking ya ordenado
+    tabla = tabla.sort_values("facturacion", ascending=False)
+    return tabla.rename(columns=COLUMNAS_TABLA)
+
+
+def con_formato(tabla):
+    """Formato español solo para mostrar: los valores de debajo siguen siendo números."""
+    return tabla.style.format({
+        "Pedidos": numero,
+        "Clientes": numero,
+        "Facturación (R$)": lambda v: numero(v, 2),
+        "% con retraso": lambda v: numero(v, 1),
+    }, na_rep="—")
+
+
 # ---------- Página ----------
 
 
@@ -343,4 +383,18 @@ st.caption(
     f"Los gráficos llegan hasta {MESES[mes.month - 1]} {mes.year}, el último mes completo: "
     "los meses con datos incompletos no se muestran. "
     f"En entregas, los meses con menos de {MINIMO_PEDIDOS_MES} pedidos entregados quedan como hueco."
+)
+
+
+st.subheader("Resumen por estado")
+tabla = tabla_estados(clientes, entregas)
+st.dataframe(con_formato(tabla), hide_index=True)
+st.caption(
+    "Un cliente que compró desde dos estados cuenta en los dos: "
+    "la columna Clientes no se puede sumar para obtener el total."
+)
+# Mismo DataFrame que la tabla: mismas filas y mismos filtros. ; y coma decimal para abrirlo en Excel en español
+st.download_button(
+    "Descargar CSV", file_name="resumen_estados.csv", mime="text/csv",
+    data=tabla.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
 )
