@@ -1,5 +1,145 @@
 # Olist Automation: MySQL → Python → Dashboard
 
+Pipeline automatizado sobre el [dataset público de e-commerce de Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) (Brasil, 2016-2018): extrae los datos de MySQL con SQL, los valida, los guarda como CSV y los muestra en un dashboard de Streamlit con KPIs, gráficos y filtros.
+
+```
+MySQL (tablas de Olist)
+   │  queries/*.sql            una consulta por dataset, con el grano definido
+   ▼
+src/olist_ETL.py               extraer → validar el grano → guardar
+   │  src/validacion.py        si una validación falla, no se guarda ningún CSV
+   ▼
+output/*.csv                   4 datasets listos para el dashboard
+   │
+   ▼
+dashboard/app.py               KPIs, gráficos (Plotly) y filtros de año y estado
+```
+
+## Requisitos
+
+- Python 3.12
+- MySQL 8 (local o remoto) con un usuario que pueda crear tablas
+- Los CSV de Olist descargados de [Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
+
+## Instalación
+
+```bash
+git clone https://github.com/IA-P1-BCN/RE-data-automation.git
+cd RE-data-automation
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+## Configuración
+
+1. Copia el archivo de ejemplo y completa tus datos de conexión:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   | Variable | Qué es |
+   |---|---|
+   | `DB_USER`, `DB_PASSWORD` | usuario y contraseña de MySQL |
+   | `DB_HOST`, `DB_PORT` | servidor y puerto (normalmente `localhost` y `3306`) |
+   | `DB_NAME` | nombre de la base de datos, por ejemplo `olist` |
+
+   El `.env` está en `.gitignore`: las credenciales no se suben al repositorio.
+
+2. Crea la base de datos vacía en MySQL (con el nombre de `DB_NAME`):
+
+   ```sql
+   CREATE DATABASE olist;
+   ```
+
+## Carga de los datos de Olist (solo la primera vez)
+
+1. Descarga el dataset de Kaggle y descomprime los CSV en la carpeta `kaggle/` (también está en `.gitignore` por su tamaño).
+2. Carga las 9 tablas en MySQL desde la raíz del proyecto:
+
+   ```bash
+   python scripts/cargar_datos.py
+   ```
+
+   Crea las tablas `customers`, `orders`, `order_items`, `order_payments`, `order_reviews`, `products`, `sellers`, `geolocation` y `categoria_traduccion`, con las fechas convertidas a tipo fecha.
+
+## Uso
+
+```bash
+# 1. Ejecutar el pipeline: MySQL → validaciones → output/*.csv
+python main.py
+
+# 2. Abrir el dashboard
+streamlit run dashboard/app.py
+```
+
+Salida de `python main.py` cuando todo va bien:
+
+```
+Pipeline Olist: MySQL -> validaciones -> output/
+
+  Extrayendo catalogo_productos...
+  Extrayendo clientes_actividad...
+  Extrayendo entregas_retrasos...
+  Extrayendo vendedores...
+  AVISO: 8 pedidos 'delivered' no tienen fecha de entrega. Quedan fuera de entregas_retrasos y del % de retrasos.
+  OK validaciones (grano, facturación y artículos)
+  OK catalogo_productos: 1.282 filas -> output/catalogo_productos.csv
+  OK clientes_actividad: 98.207 filas -> output/clientes_actividad.csv
+  OK entregas_retrasos: 96.470 filas -> output/entregas_retrasos.csv
+  OK vendedores: 4.254 filas -> output/vendedores.csv
+
+Listo: 4 CSV en output/ (200.213 filas) en 7,1 s.
+```
+
+## La automatización
+
+Un solo comando, `python main.py`, rehace todos los datos del dashboard. Se puede ejecutar tantas veces como haga falta: cada ejecución sobrescribe los CSV, sin duplicar nada.
+
+| Pieza | Qué hace |
+|---|---|
+| `queries/*.sql` | Una consulta por dataset. El ETL ejecuta todos los `.sql` de la carpeta: para añadir un dataset basta con añadir su consulta (y su clave en `CLAVES_GRANO`). |
+| `src/config.py` | Lee el `.env`, comprueba que no falte ninguna variable y crea la conexión a MySQL. |
+| `src/olist_ETL.py` | Trabaja en tres fases: **extrae** todos los datasets, los **valida** y solo entonces los **guarda** en `output/`. |
+| `src/validacion.py` | Las validaciones del grano (ver más abajo). Si una falla, se detiene el ETL y no se escribe ningún CSV: `output/` conserva los datos de la última ejecución correcta. |
+| `main.py` | Punto de entrada: muestra el progreso y el tiempo, y traduce los errores esperados en un mensaje con la acción a seguir. Termina con código 0 si todo va bien y 1 si falla, para poder automatizarlo. |
+| `dashboard/app.py` | Lee los CSV una sola vez (caché) y pinta KPIs, gráficos y filtros. Si faltan los CSV, avisa de que hay que ejecutar `python main.py`. |
+
+Errores que explica `main.py`:
+
+| Problema | Mensaje |
+|---|---|
+| Falta una variable en el `.env` | Copia `.env.example` a `.env` y completa los valores |
+| Contraseña incorrecta (MySQL 1045) | Revisa `DB_USER` y `DB_PASSWORD` |
+| MySQL no responde (2003) | Comprueba que el servidor está arrancado, `DB_HOST` y `DB_PORT` |
+| La base de datos no existe (1049) | Revisa `DB_NAME` o carga los datos |
+| Faltan los `.sql` | Comprueba que `queries/` tiene los archivos |
+| Falla una validación | No se ha guardado ningún CSV |
+
+## Estructura del proyecto
+
+```
+RE-data-automation/
+├── main.py                  punto de entrada del pipeline
+├── requirements.txt
+├── .env.example             plantilla de la conexión a MySQL
+├── queries/                 una consulta SQL por dataset
+├── src/
+│   ├── config.py            conexión a MySQL a partir del .env
+│   ├── olist_ETL.py         extracción, validación y exportación
+│   ├── validacion.py        validaciones del grano
+│   └── formato.py           números en formato español (1.234,56)
+├── scripts/
+│   └── cargar_datos.py      carga inicial de los CSV de Kaggle en MySQL
+├── output/                  CSV generados por el ETL (no se suben a git)
+├── dashboard/
+│   ├── app.py               dashboard de Streamlit
+│   ├── graficos.py          funciones de los gráficos (DataFrame → figura)
+│   └── README.md            guía del dashboard
+└── .streamlit/config.toml   colores del dashboard
+```
+
 ## Grano y KPIs
 
 ### Grano de cada dataset
@@ -15,6 +155,8 @@
 
 `clientes_actividad` tiene grano "un pedido" y no "un cliente" para que funcione el filtro por año. Incluye `customer_unique_id`, que identifica a la persona real (`customer_id` cambia en cada pedido), así el análisis de clientes se hace en el dashboard agrupando por esa columna.
 
+Las columnas `anio` y `anio_mes` de todos los datasets salen de la fecha de compra (`order_purchase_timestamp`), también en `entregas_retrasos`: un pedido comprado en diciembre de 2017 y entregado en enero de 2018 cuenta en 2017.
+
 ### KPIs
 
 | KPI | Fórmula | Fuente | Valor |
@@ -28,7 +170,7 @@ Valores con el dataset completo, sin filtros del dashboard.
 
 ### Decisiones
 
-- **Pedidos excluidos:** quitamos los pedidos `canceled` y `unavailable` (R$ 269.735, el 1,7 % de los pagos) porque no son ventas reales: casi ninguno llegó al cliente y el dinero se devolvió. Se aplica el mismo filtro `order_status NOT IN ('canceled', 'unavailable')` en las cuatro consultas y en la validación. Los pedidos `shipped`, `invoiced`, `processing`, `created` y `approved` se mantienen como ventas en curso.
+- **Pedidos excluidos:** quitamos los pedidos `canceled` y `unavailable` (R$ 269.735, el 1,7 % de los pagos) porque no son ventas reales: son pedidos que no se completaron. Se aplica el mismo filtro `order_status NOT IN ('canceled', 'unavailable')` en las cuatro consultas y en la validación. Los pedidos `shipped`, `invoiced`, `processing`, `created` y `approved` se mantienen como ventas en curso.
 - **Pedidos sin pago:** hay 1 pedido sin registro en `order_payments`. No lo borramos: usamos `LEFT JOIN` con los pagos agregados y `COALESCE(total_pagado, 0)`.
 - **Retraso:** un pedido llega con retraso si `order_delivered_customer_date > order_estimated_delivery_date`. Solo se calcula en pedidos `delivered` con fecha de entrega (7.826 de 96.470). Hay 8 pedidos `delivered` sin fecha de entrega: quedan fuera del KPI y el ETL los muestra como aviso de calidad de datos.
 - **Categorías:** 610 productos no tienen categoría y 2 categorías (`pc_gamer` y `portateis_cozinha_e_preparadores_de_alimentos`) no tienen traducción. Usamos `COALESCE(nombre_en_inglés, nombre_original, 'sin_categoria')` con `LEFT JOIN` a `categoria_traduccion`, para no perder ningún artículo.
@@ -41,3 +183,18 @@ Valores con el dataset completo, sin filtros del dashboard.
 2. **Facturación = pagos:** `SUM(total_pagado)` de `clientes_actividad` es igual al total de `order_payments` con el mismo filtro de estados (R$ 15.739.137,01).
 3. **No se pierden artículos:** `SUM(n_articulos)` en `catalogo_productos` y en `vendedores` es igual al número de filas de `order_items` con el mismo filtro (112.101).
 4. **Aviso:** número de pedidos `delivered` sin fecha de entrega (hoy 8).
+
+
+## Fuentes
+
+- Datos: [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) (Kaggle, licencia CC BY-NC-SA 4.0).
+- Mapa de los estados de Brasil (`dashboard/data/brasil_estados.geojson`): [click_that_hood](https://github.com/codeforgermany/click_that_hood) de Code for Germany (licencia MIT), simplificado a 2 decimales para que pese menos.
+
+## Equipo
+
+Proyecto en pareja del bootcamp de IA de F5 (Barcelona):
+
+- Esra Kesken ([esrakesken](https://github.com/esrakesken))
+- Rita Pereira ([arita-pereira](https://github.com/arita-pereira))
+
+El trabajo se organizó con issues y un tablero Kanban en GitHub; cada cambio entró en `dev` mediante una pull request revisada por la otra persona.
