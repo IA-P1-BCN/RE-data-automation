@@ -490,7 +490,8 @@ def grafico_clientes_recurrentes(df):
 
 
 # GeoJSON de los 27 estados (fuente: click_that_hood, Code for Germany, licencia MIT),
-# simplificado a 2 decimales (~1 km) para que pese menos: 3,4 MB -> 0,9 MB
+# simplificado a 1 decimal (~11 km, no se nota a este tamaño) para que pese menos: 3,4 MB -> 0,14 MB.
+# Importa porque el mapa se envía al navegador en cada cambio de filtro (revisión #43)
 RUTA_GEOJSON = Path(__file__).resolve().parent / "data" / "brasil_estados.geojson"
 SUDESTE = ["SP", "RJ", "MG", "ES"]
 
@@ -554,7 +555,7 @@ def grafico_mapa_estados(df):
     # El mapa ocupa todo el ancho y alto disponibles (la barra de color va encima, a la derecha)
     fig.update_geos(domain=dict(x=[0, 1], y=[0, 1]))
     fig.update_layout(
-        title=titulo, width=1100, height=950, margin=dict(t=90, l=0, r=0, b=0),
+        title=titulo, width=1100, height=600, margin=dict(t=90, l=0, r=0, b=0),  # 600: cabe en un portátil
         title_x=0.5, title_xanchor="center", title_font_size=22,
         font=dict(color=COLOR_TEXTO, size=14), separators=",.",
     )
