@@ -74,6 +74,8 @@ python main.py
 streamlit run dashboard/app.py
 ```
 
+El dashboard tiene dos filtros en la barra lateral (año y estado del cliente), 4 KPIs comparados con el mes anterior y cinco pestañas: **Evolución**, **Clientes**, **Geografía**, **Vendedores y categorías** y **Resumen** (tabla por estado descargable en CSV). La guía completa está en [`dashboard/README.md`](dashboard/README.md).
+
 Salida de `python main.py` cuando todo va bien:
 
 ```
@@ -136,6 +138,9 @@ RE-data-automation/
 ├── dashboard/
 │   ├── app.py               dashboard de Streamlit
 │   ├── graficos.py          funciones de los gráficos (DataFrame → figura)
+│   ├── filtros.py           filtros de año y estado de la barra lateral
+│   ├── data/
+│   │   └── brasil_estados.geojson   contorno de los 27 estados para el mapa
 │   └── README.md            guía del dashboard
 └── .streamlit/config.toml   colores del dashboard
 ```
@@ -188,7 +193,7 @@ Valores con el dataset completo, sin filtros del dashboard.
 ## Fuentes
 
 - Datos: [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) (Kaggle, licencia CC BY-NC-SA 4.0).
-- Mapa de los estados de Brasil (`dashboard/data/brasil_estados.geojson`): [click_that_hood](https://github.com/codeforgermany/click_that_hood) de Code for Germany (licencia MIT), simplificado a 2 decimales para que pese menos.
+- Mapa de los estados de Brasil (`dashboard/data/brasil_estados.geojson`): [click_that_hood](https://github.com/codeforgermany/click_that_hood) de Code for Germany (licencia MIT), simplificado a 1 decimal (de 3,4 MB a 0,14 MB) para que el mapa cargue rápido.
 
 ## Equipo
 
