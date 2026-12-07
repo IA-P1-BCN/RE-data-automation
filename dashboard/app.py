@@ -335,63 +335,67 @@ filtrados = aplicar_filtros(datos, anio_filtro, estado_filtro)
 clientes = filtrados["clientes_actividad"]
 entregas = filtrados["entregas_retrasos"]
 
-if clientes.empty:
-    st.info("No hay pedidos para este filtro.")
-    st.stop()
-
-total = calcular_kpis(clientes, entregas)
-mes = ultimo_mes_completo(datos["clientes_actividad"], anio_filtro)
-actual = calcular_kpis(del_mes(clientes, mes), del_mes(entregas, mes))
-anterior = calcular_kpis(del_mes(clientes, mes - 1),
-                         del_mes(entregas, mes - 1))
-
-# Flechas solo si los dos meses tienen pedidos suficientes para que el % signifique algo
-comparable = (actual["pedidos"] >= MINIMO_PEDIDOS_MES
-              and anterior["pedidos"] >= MINIMO_PEDIDOS_MES)
-
-# Qué significan los números, ANTES de leerlos (revisión de Esra en la #41):
-# el valor es el total del periodo; la flecha, solo el último mes completo frente al anterior
-primer_anio, ultimo_anio = clientes["anio"].min(), clientes["anio"].max()
-if primer_anio == ultimo_anio:
-    periodo = str(primer_anio)
+# Sin pedidos con este filtro (p. ej. 2016 + Amapá): aviso en lo que usa clientes, pero la página
+# NO se para (revisión #44): vendedores y catálogo no dependen del filtro de estado y se siguen viendo.
+hay_pedidos = not clientes.empty
+AVISO_SIN_PEDIDOS = "No hay pedidos de clientes para este filtro."
+if not hay_pedidos:
+    st.info(AVISO_SIN_PEDIDOS + " La pestaña de vendedores y categorías sigue disponible.")
 else:
-    periodo = f"{primer_anio} a {ultimo_anio}"
-explicacion = f"Totales de {periodo}"
-mes_texto = f"{MESES[mes.month - 1]} {mes.year}"
-anterior_texto = f"{MESES[(mes - 1).month - 1]} {(mes - 1).year}"
-if comparable:
-    explicacion += f" · flechas: {mes_texto} frente a {anterior_texto}"
-else:
-    explicacion += (f" · sin flechas: {mes_texto} o {anterior_texto} "
-                    f"tiene menos de {MINIMO_PEDIDOS_MES} pedidos")
-st.markdown(explicacion + ".")
 
-# Fila de KPIs: un número primero (norma 1), comparado con el mes anterior (norma 2)
-col1, col2, col3, col4 = st.columns(4)
-col1.metric(
-    "Facturación", f"R$ {compacto(total['facturacion'])}",
-    delta=variacion_pct(actual["facturacion"],
-                        anterior["facturacion"]) if comparable else None,
-    help=f"R$ {numero(total['facturacion'], 2)} (sin pedidos cancelados ni indisponibles)",
-)
-col2.metric(
-    "Pedidos", compacto(total["pedidos"]),
-    delta=variacion_pct(actual["pedidos"], anterior["pedidos"]) if comparable else None,
-    help=f"{numero(total['pedidos'])} pedidos",
-)
-col3.metric(
-    "Ticket medio", f"R$ {compacto(total['ticket'])}",
-    delta=variacion_pct(actual["ticket"], anterior["ticket"]) if comparable else None,
-    help=f"R$ {numero(total['ticket'], 2)} = facturación / pedidos",
-)
-col4.metric(
-    "Entregas con retraso",
-    f"{numero(total['retraso'], 1)} %" if total["retraso"] is not None else "n/d",
-    delta=variacion_pp(actual["retraso"], anterior["retraso"]) if comparable else None,
-    delta_color="inverse",  # subir es malo: en rojo
-    help=(f"{numero(total['retraso'], 2)} % de {numero(len(entregas))} pedidos entregados"
-          if total["retraso"] is not None else "No hay pedidos entregados con este filtro"),
-)
+    total = calcular_kpis(clientes, entregas)
+    mes = ultimo_mes_completo(datos["clientes_actividad"], anio_filtro)
+    actual = calcular_kpis(del_mes(clientes, mes), del_mes(entregas, mes))
+    anterior = calcular_kpis(del_mes(clientes, mes - 1),
+                             del_mes(entregas, mes - 1))
+
+    # Flechas solo si los dos meses tienen pedidos suficientes para que el % signifique algo
+    comparable = (actual["pedidos"] >= MINIMO_PEDIDOS_MES
+                  and anterior["pedidos"] >= MINIMO_PEDIDOS_MES)
+
+    # Qué significan los números, ANTES de leerlos (revisión de Esra en la #41):
+    # el valor es el total del periodo; la flecha, solo el último mes completo frente al anterior
+    primer_anio, ultimo_anio = clientes["anio"].min(), clientes["anio"].max()
+    if primer_anio == ultimo_anio:
+        periodo = str(primer_anio)
+    else:
+        periodo = f"{primer_anio} a {ultimo_anio}"
+    explicacion = f"Totales de {periodo}"
+    mes_texto = f"{MESES[mes.month - 1]} {mes.year}"
+    anterior_texto = f"{MESES[(mes - 1).month - 1]} {(mes - 1).year}"
+    if comparable:
+        explicacion += f" · flechas: {mes_texto} frente a {anterior_texto}"
+    else:
+        explicacion += (f" · sin flechas: {mes_texto} o {anterior_texto} "
+                        f"tiene menos de {MINIMO_PEDIDOS_MES} pedidos")
+    st.markdown(explicacion + ".")
+
+    # Fila de KPIs: un número primero (norma 1), comparado con el mes anterior (norma 2)
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric(
+        "Facturación", f"R$ {compacto(total['facturacion'])}",
+        delta=variacion_pct(actual["facturacion"],
+                            anterior["facturacion"]) if comparable else None,
+        help=f"R$ {numero(total['facturacion'], 2)} (sin pedidos cancelados ni indisponibles)",
+    )
+    col2.metric(
+        "Pedidos", compacto(total["pedidos"]),
+        delta=variacion_pct(actual["pedidos"], anterior["pedidos"]) if comparable else None,
+        help=f"{numero(total['pedidos'])} pedidos",
+    )
+    col3.metric(
+        "Ticket medio", f"R$ {compacto(total['ticket'])}",
+        delta=variacion_pct(actual["ticket"], anterior["ticket"]) if comparable else None,
+        help=f"R$ {numero(total['ticket'], 2)} = facturación / pedidos",
+    )
+    col4.metric(
+        "Entregas con retraso",
+        f"{numero(total['retraso'], 1)} %" if total["retraso"] is not None else "n/d",
+        delta=variacion_pp(actual["retraso"], anterior["retraso"]) if comparable else None,
+        delta_color="inverse",  # subir es malo: en rojo
+        help=(f"{numero(total['retraso'], 2)} % de {numero(len(entregas))} pedidos entregados"
+              if total["retraso"] is not None else "No hay pedidos entregados con este filtro"),
+    )
 
 # Gráficos en pestañas, una por tema: la página no se hace eterna y en la presentación
 # se puede ir pestaña a pestaña. width="stretch": cada gráfico se adapta al ancho de la pantalla.
@@ -401,31 +405,40 @@ tab_tiempo, tab_clientes, tab_geo, tab_vendedores = st.tabs(
      ":material/map: Geografía", ":material/storefront: Vendedores y categorías"])
 
 with tab_tiempo:
-    st.plotly_chart(grafico_ventas(serie_ventas(clientes), mes), width="stretch")
-
-    # Entregas: aviso en lugar de gráfico vacío, sin st.stop() para no cortar el resto de la página
-    serie_ent = serie_entregas(entregas) if not entregas.empty else None
-    if serie_ent is None or serie_ent["retraso"].isna().all():
-        st.info(f"Sin gráfico de entregas: ningún mes llega a {MINIMO_PEDIDOS_MES} "
-                "pedidos entregados con este filtro.")
+    if not hay_pedidos:
+        st.info(AVISO_SIN_PEDIDOS)
     else:
-        st.plotly_chart(grafico_entregas(serie_ent, mes, total["retraso"]), width="stretch")
+        st.plotly_chart(grafico_ventas(serie_ventas(clientes), mes), width="stretch")
 
-    st.caption(
-        f"Los gráficos llegan hasta {MESES[mes.month - 1]} {mes.year}, el último mes completo: "
-        "los meses con datos incompletos no se muestran. "
-        f"En entregas, los meses con menos de {MINIMO_PEDIDOS_MES} pedidos entregados quedan como hueco."
-    )
+        # Entregas: aviso en lugar de gráfico vacío, sin st.stop() para no cortar el resto de la página
+        serie_ent = serie_entregas(entregas) if not entregas.empty else None
+        if serie_ent is None or serie_ent["retraso"].isna().all():
+            st.info(f"Sin gráfico de entregas: ningún mes llega a {MINIMO_PEDIDOS_MES} "
+                    "pedidos entregados con este filtro.")
+        else:
+            st.plotly_chart(grafico_entregas(serie_ent, mes, total["retraso"]), width="stretch")
+
+        st.caption(
+            f"Los gráficos llegan hasta {MESES[mes.month - 1]} {mes.year}, el último mes completo: "
+            "los meses con datos incompletos no se muestran. "
+            f"En entregas, los meses con menos de {MINIMO_PEDIDOS_MES} pedidos entregados quedan como hueco."
+        )
 
 with tab_clientes:
-    st.plotly_chart(grafico_pedidos_dia_hora(clientes), width="stretch")
-    st.plotly_chart(grafico_clientes_recurrentes(clientes), width="stretch")
+    if not hay_pedidos:
+        st.info(AVISO_SIN_PEDIDOS)
+    else:
+        st.plotly_chart(grafico_pedidos_dia_hora(clientes), width="stretch")
+        st.plotly_chart(grafico_clientes_recurrentes(clientes), width="stretch")
 
 with tab_geo:
-    # Uno debajo de otro: en dos columnas los títulos no caben en un portátil o un proyector
-    st.plotly_chart(grafico_ingresos_estado(clientes), width="stretch")
-    st.plotly_chart(grafico_ingresos_ciudad(clientes), width="stretch")
-    st.plotly_chart(grafico_mapa_estados(clientes), width="stretch")
+    if not hay_pedidos:
+        st.info(AVISO_SIN_PEDIDOS)
+    else:
+        # Uno debajo de otro: en dos columnas los títulos no caben en un portátil o un proyector
+        st.plotly_chart(grafico_ingresos_estado(clientes), width="stretch")
+        st.plotly_chart(grafico_ingresos_ciudad(clientes), width="stretch")
+        st.plotly_chart(grafico_mapa_estados(clientes), width="stretch")
 
 with tab_vendedores:
     vendedores = filtrados["vendedores"]
