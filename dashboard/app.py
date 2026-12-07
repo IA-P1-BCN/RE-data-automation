@@ -14,7 +14,7 @@ sys.path.insert(0, str(RAIZ))
 from src.formato import numero  # noqa: E402 (tiene que ir después del sys.path)
 from dashboard.filtros import aplicar_filtros, mostrar_filtros  # noqa: E402
 from dashboard.graficos import (  # noqa: E402
-    grafico_categorias_treemap, grafico_clientes_recurrentes, grafico_ingresos_ciudad,
+    NOMBRES_ESTADOS, grafico_categorias_treemap, grafico_clientes_recurrentes, grafico_ingresos_ciudad,
     grafico_ingresos_estado, grafico_mapa_estados, grafico_pedidos_dia_hora, tabla_vendedores_html,
 )
 
@@ -67,9 +67,9 @@ ESTILO_PAGINA = """
 }
 [data-testid="stTab"] {
     background-color: #eaf0f8; border-radius: 8px;
-    padding: 10px 24px; margin-right: 12px;
+    padding: 8px 14px; margin-right: 0;  /* 5 pestañas en un portátil sin flecha de desplazamiento */
 }
-[data-testid="stTab"] p { font-size: 1.2rem; font-weight: 700; color: #012169; }
+[data-testid="stTab"] p { font-size: 1.1rem; font-weight: 700; color: #012169; }
 [data-testid="stTab"][aria-selected="true"] { background-color: #012169; }
 [data-testid="stTab"][aria-selected="true"] p { color: white; }
 /* Aire entre gráficos: cada uno se lee como un bloque separado */
@@ -310,6 +310,45 @@ def grafico_entregas(serie, mes, retraso_medio):
     return fig
 
 
+# ---------- Tabla resumen (#19) ----------
+
+# Nombres para mostrar (y para el CSV descargado)
+COLUMNAS_TABLA = {"nombre": "Estado", "estado": "Sigla", "pedidos": "Pedidos", "clientes": "Clientes",
+                  "facturacion": "Facturación (R$)", "retraso": "% con retraso"}
+
+
+def tabla_estados(clientes, entregas):
+    """Resumen por estado. Grano: un estado. Los números se quedan numéricos para que la tabla
+    ordene bien; el formato español se aplica solo al mostrarla (con_formato)."""
+    ventas = clientes.groupby("estado").agg(
+        pedidos=("order_id", "size"),
+        # customer_id cambia en cada pedido (decisión #3)
+        clientes=("customer_unique_id", "nunique"),
+        facturacion=("total_pagado", "sum"),
+    ).reset_index()
+    # Retraso agregado por estado ANTES del merge: las dos tablas tienen una fila por estado
+    retraso = (entregas.groupby("estado")[
+               "retraso"].mean() * 100).rename("retraso").reset_index()
+    # left: un estado con pedidos pero sin entregas se queda, con el retraso en NaN
+    tabla = ventas.merge(retraso, on="estado", how="left")
+    tabla.insert(0, "nombre", tabla["estado"].map(NOMBRES_ESTADOS))
+    tabla["facturacion"] = tabla["facturacion"].round(2)
+    tabla["retraso"] = tabla["retraso"].round(1)
+    # norma 7: el ranking ya ordenado
+    tabla = tabla.sort_values("facturacion", ascending=False)
+    return tabla.rename(columns=COLUMNAS_TABLA)
+
+
+def con_formato(tabla):
+    """Formato español solo para mostrar: los valores de debajo siguen siendo números."""
+    return tabla.style.format({
+        "Pedidos": numero,
+        "Clientes": numero,
+        "Facturación (R$)": lambda v: numero(v, 2),
+        "% con retraso": lambda v: numero(v, 1),
+    }, na_rep="—")
+
+
 # ---------- Página ----------
 
 
@@ -400,9 +439,10 @@ else:
 # Gráficos en pestañas, una por tema: la página no se hace eterna y en la presentación
 # se puede ir pestaña a pestaña. width="stretch": cada gráfico se adapta al ancho de la pantalla.
 st.write("")  # aire entre las tarjetas de KPIs y las pestañas
-tab_tiempo, tab_clientes, tab_geo, tab_vendedores = st.tabs(
+tab_tiempo, tab_clientes, tab_geo, tab_vendedores, tab_resumen = st.tabs(
     [":material/trending_up: Evolución", ":material/group: Clientes",
-     ":material/map: Geografía", ":material/storefront: Vendedores y categorías"])
+     ":material/map: Geografía", ":material/storefront: Vendedores y categorías",
+     ":material/table_chart: Resumen"])
 
 with tab_tiempo:
     if not hay_pedidos:
@@ -449,3 +489,20 @@ with tab_vendedores:
     st.write("")  # aire entre la tabla y el treemap
     st.write("")
     st.plotly_chart(grafico_categorias_treemap(catalogo), width="stretch")
+
+with tab_resumen:
+    if not hay_pedidos:
+        st.info(AVISO_SIN_PEDIDOS)
+    else:
+        # Tabla de la #19: un estado por fila, ordenable (los valores siguen siendo números)
+        tabla = tabla_estados(clientes, entregas)
+        st.dataframe(con_formato(tabla), hide_index=True)
+        st.caption(
+            "Un cliente que compró desde dos estados cuenta en los dos: "
+            "la columna Clientes no se puede sumar para obtener el total."
+        )
+        # Mismo DataFrame que la tabla: mismas filas y mismos filtros. ; y coma decimal para abrirlo en Excel en español
+        st.download_button(
+            "Descargar CSV", file_name="resumen_estados.csv", mime="text/csv",
+            data=tabla.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
+        )
