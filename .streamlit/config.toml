@@ -1,6 +1,10 @@
 # Tema del dashboard: mismos colores que los gráficos (dashboard/graficos.py)
 [theme]
 primaryColor = "#012169"          # azul oscuro (COLOR_PRINCIPAL): selección, foco, enlaces
+# Tablas (st.dataframe) como la de vendedores: cabecera azul oscuro con texto blanco
+dataframeHeaderBackgroundColor = "#012169"
+dataframeHeaderTextColor = "#ffffff"
+dataframeBorderColor = "#c9d6ea"
 
 [theme.sidebar]
 backgroundColor = "#e8eef7"       # azul muy claro: separa la barra de filtros de la página

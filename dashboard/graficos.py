@@ -80,11 +80,12 @@ def _estilo_barras(fig, orden, max_x, height=600):
         textposition="outside",
         texttemplate="<b>%{text}</b>",  # % en negrita
         hovertemplate="%{y}: R$ %{x:,.0f}<extra></extra>",
+        cliponaxis=False,  # el % de la barra más larga puede salir del área del gráfico sin cortarse
     )
     # El mayor arriba (Plotly dibuja la primera categoría abajo, por eso se invierte)
     fig.update_yaxes(categoryorder="array", categoryarray=list(orden)[::-1])
     # Un poco de espacio a la derecha para que quepa el % de la barra más larga
-    fig.update_xaxes(range=[0, max_x * 1.15])
+    fig.update_xaxes(range=[0, max_x * 1.22])
     # Gráfico estrecho, barras gruesas y sin leyenda
     fig.update_layout(width=900, height=height, bargap=0.15, showlegend=False)
     # Título centrado
@@ -136,9 +137,12 @@ def grafico_ingresos_estado(df, top=10):
     nombre_top = NOMBRES_ESTADOS.get(sigla_top, sigla_top)
     if len(por_estado) == 1:
         # Con el filtro de un solo estado, "genera el 100 %" no aporta nada
-        titulo = f"{nombre_top}: {_formato_reales(total)} de facturación"
+        titulo = f"{nombre_top} ({sigla_top}): {_formato_reales(total)} de facturación"
     else:
-        titulo = f"{nombre_top} genera el {pct_top:.0f} % de la facturación"
+        # Con la sigla, como en el gráfico de ciudades: "São Paulo (SP)"
+        titulo = f"{nombre_top} ({sigla_top}) genera el {pct_top:.0f} % de la facturación"
+    # Subtítulo: deja claro que es POR ESTADO (al lado del de ciudades los títulos se parecen)
+    titulo += "<br><sup><b>Por estado</b> del cliente</sup>"
 
     fig = px.bar(
         principales,
@@ -175,6 +179,7 @@ def grafico_ingresos_ciudad(df, top=10):
     # Título con la conclusión (se recalcula con los filtros)
     pct_top = principales["total_pagado"].iloc[0] / df["total_pagado"].sum() * 100
     titulo = f"{principales['etiqueta'].iloc[0]} concentra el {pct_top:.0f} % de la facturación"
+    titulo += "<br><sup><b>Por ciudad</b> del cliente</sup>"
 
     fig = px.bar(
         principales,
@@ -380,11 +385,13 @@ def _titulo_dia_hora(tabla):
     por_hora = tabla.sum()
     punta = por_hora[por_hora >= por_hora.mean()].index
     desde, hasta = int(punta.min()), int(punta.max()) + 1
+    # "de 9 a 24 h" suena raro: si las horas punta llegan al final del día, "hasta medianoche"
+    horas = f"de {desde} a {hasta} h" if hasta < 24 else f"de {desde} h a medianoche"
     pct_horas = tabla.loc[:, desde:hasta - 1].to_numpy().sum() / total * 100
 
     return (
-        f"Se compra más {dias} y de {desde} a {hasta} h"
-        f"<br><sup>{detalle_dias.capitalize()} · el {pct_horas:.0f} % de los pedidos, de {desde} a {hasta} h</sup>"
+        f"Se compra más {dias} y {horas}"
+        f"<br><sup>{detalle_dias.capitalize()} · el {pct_horas:.0f} % de los pedidos, {horas}</sup>"
     )
 
 
@@ -524,7 +531,7 @@ def grafico_mapa_estados(df):
     con_pedidos = por_estado[por_estado["total_pagado"] > 0]
     if len(con_pedidos) == 1:
         fila = con_pedidos.iloc[0]
-        titulo = f"{fila['nombre']}: {_formato_reales(fila['total_pagado'])} de facturación"
+        titulo = f"{fila['nombre']} ({fila['estado']}): {_formato_reales(fila['total_pagado'])} de facturación"
     else:
         pct_sudeste = por_estado.loc[por_estado["estado"].isin(SUDESTE), "total_pagado"].sum() / total * 100
         titulo = (

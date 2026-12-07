@@ -2,5 +2,5 @@ pandas
 sqlalchemy
 mysql-connector-python
 python-dotenv
-streamlit
+streamlit==1.67.*  # fija la versión: el CSS de los filtros y las pestañas usa sus data-testid
 plotly
