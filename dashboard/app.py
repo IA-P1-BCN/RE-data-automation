@@ -36,10 +36,11 @@ MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "
 
 def marcas_meses(meses):
     """Marcas del eje X en español, una por trimestre: 'ene 2017', 'abr 2017'...
-    (Plotly escribe las fechas en inglés: 'Jan 2017')."""
-    trimestres = [m for m in meses if m.month in (1, 4, 7, 10)]
-    return ([m.to_timestamp() for m in trimestres],
-            [f"{MESES_CORTOS[m.month - 1]} {m.year}" for m in trimestres])
+    (Plotly escribe las fechas en inglés: 'Jan 2017'). Con menos de 6 meses (p. ej. 2016,
+    sep-dic), una por mes: por trimestre solo saldría 'oct 2016' (revisión #47)."""
+    marcas = list(meses) if len(meses) < 6 else [m for m in meses if m.month in (1, 4, 7, 10)]
+    return ([m.to_timestamp() for m in marcas],
+            [f"{MESES_CORTOS[m.month - 1]} {m.year}" for m in marcas])
 
 # Mínimo de pedidos en un mes para calcular su variación o sus métricas mensuales. Por debajo,
 # un solo pedido mueve demasiado el resultado (5 pedidos -> 0 = -100 %; 1 retraso de 1 = 100 %).
@@ -475,8 +476,10 @@ with tab_geo:
     if not hay_pedidos:
         st.info(AVISO_SIN_PEDIDOS)
     else:
-        # Uno debajo de otro: en dos columnas los títulos no caben en un portátil o un proyector
-        st.plotly_chart(grafico_ingresos_estado(clientes), width="stretch")
+        # Uno debajo de otro: en dos columnas los títulos no caben en un portátil o un proyector.
+        # Con un solo estado elegido, el gráfico de estados repite lo que dice el mapa: se oculta.
+        if estado_filtro is None:
+            st.plotly_chart(grafico_ingresos_estado(clientes), width="stretch")
         st.plotly_chart(grafico_ingresos_ciudad(clientes), width="stretch")
         st.plotly_chart(grafico_mapa_estados(clientes), width="stretch")
 

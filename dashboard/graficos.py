@@ -179,7 +179,7 @@ def grafico_ingresos_ciudad(df, top=10):
     # Título con la conclusión (se recalcula con los filtros)
     pct_top = principales["total_pagado"].iloc[0] / df["total_pagado"].sum() * 100
     titulo = f"{principales['etiqueta'].iloc[0]} concentra el {pct_top:.0f} % de la facturación"
-    titulo += f"<br><sup><b>Por ciudad</b> del cliente</sup>"
+    titulo += "<br><sup><b>Por ciudad</b> del cliente</sup>"
 
     fig = px.bar(
         principales,
@@ -385,11 +385,13 @@ def _titulo_dia_hora(tabla):
     por_hora = tabla.sum()
     punta = por_hora[por_hora >= por_hora.mean()].index
     desde, hasta = int(punta.min()), int(punta.max()) + 1
+    # "de 9 a 24 h" suena raro: si las horas punta llegan al final del día, "hasta medianoche"
+    horas = f"de {desde} a {hasta} h" if hasta < 24 else f"de {desde} h a medianoche"
     pct_horas = tabla.loc[:, desde:hasta - 1].to_numpy().sum() / total * 100
 
     return (
-        f"Se compra más {dias} y de {desde} a {hasta} h"
-        f"<br><sup>{detalle_dias.capitalize()} · el {pct_horas:.0f} % de los pedidos, de {desde} a {hasta} h</sup>"
+        f"Se compra más {dias} y {horas}"
+        f"<br><sup>{detalle_dias.capitalize()} · el {pct_horas:.0f} % de los pedidos, {horas}</sup>"
     )
 
 
@@ -529,7 +531,7 @@ def grafico_mapa_estados(df):
     con_pedidos = por_estado[por_estado["total_pagado"] > 0]
     if len(con_pedidos) == 1:
         fila = con_pedidos.iloc[0]
-        titulo = f"{fila['nombre']}: {_formato_reales(fila['total_pagado'])} de facturación"
+        titulo = f"{fila['nombre']} ({fila['estado']}): {_formato_reales(fila['total_pagado'])} de facturación"
     else:
         pct_sudeste = por_estado.loc[por_estado["estado"].isin(SUDESTE), "total_pagado"].sum() / total * 100
         titulo = (
