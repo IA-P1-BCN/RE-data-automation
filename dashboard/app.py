@@ -25,6 +25,11 @@ COLUMNAS_FECHA = {
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
          "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
+
+# Mínimo de pedidos en un mes para calcular su variación o sus métricas mensuales. Por debajo,
+# un solo pedido mueve demasiado el resultado (5 pedidos -> 0 = -100 %; 3 frente a 4 = -25 %).
+MINIMO_PEDIDOS_MES = 30
+
 st.set_page_config(page_title="Olist", layout="wide")
 
 
@@ -134,34 +139,50 @@ actual = calcular_kpis(del_mes(clientes, mes), del_mes(entregas, mes))
 anterior = calcular_kpis(del_mes(clientes, mes - 1),
                          del_mes(entregas, mes - 1))
 
+# Flechas solo si los dos meses tienen pedidos suficientes para que el % signifique algo
+comparable = (actual["pedidos"] >= MINIMO_PEDIDOS_MES
+              and anterior["pedidos"] >= MINIMO_PEDIDOS_MES)
+
+# Qué significan los números, ANTES de leerlos (revisión de Esra en la #41):
+# el valor es el total del periodo; la flecha, solo el último mes completo frente al anterior
+primer_anio, ultimo_anio = clientes["anio"].min(), clientes["anio"].max()
+if primer_anio == ultimo_anio:
+    periodo = str(primer_anio)
+else:
+    periodo = f"{primer_anio} a {ultimo_anio}"
+explicacion = f"Totales de {periodo}"
+mes_texto = f"{MESES[mes.month - 1]} {mes.year}"
+anterior_texto = f"{MESES[(mes - 1).month - 1]} {(mes - 1).year}"
+if comparable:
+    explicacion += f" · flechas: {mes_texto} frente a {anterior_texto}"
+else:
+    explicacion += (f" · sin flechas: {mes_texto} o {anterior_texto} "
+                    f"tiene menos de {MINIMO_PEDIDOS_MES} pedidos")
+st.markdown(explicacion + ".")
+
 # Fila de KPIs: un número primero (norma 1), comparado con el mes anterior (norma 2)
 col1, col2, col3, col4 = st.columns(4)
 col1.metric(
     "Facturación", f"R$ {compacto(total['facturacion'])}",
-    delta=variacion_pct(actual["facturacion"], anterior["facturacion"]),
+    delta=variacion_pct(actual["facturacion"],
+                        anterior["facturacion"]) if comparable else None,
     help=f"R$ {numero(total['facturacion'], 2)} (sin pedidos cancelados ni indisponibles)",
 )
 col2.metric(
     "Pedidos", compacto(total["pedidos"]),
-    delta=variacion_pct(actual["pedidos"], anterior["pedidos"]),
+    delta=variacion_pct(actual["pedidos"], anterior["pedidos"]) if comparable else None,
     help=f"{numero(total['pedidos'])} pedidos",
 )
 col3.metric(
     "Ticket medio", f"R$ {compacto(total['ticket'])}",
-    delta=variacion_pct(actual["ticket"], anterior["ticket"]),
+    delta=variacion_pct(actual["ticket"], anterior["ticket"]) if comparable else None,
     help=f"R$ {numero(total['ticket'], 2)} = facturación / pedidos",
 )
 col4.metric(
     "Entregas con retraso",
     f"{numero(total['retraso'], 1)} %" if total["retraso"] is not None else "n/d",
-    delta=variacion_pp(actual["retraso"], anterior["retraso"]),
+    delta=variacion_pp(actual["retraso"], anterior["retraso"]) if comparable else None,
     delta_color="inverse",  # subir es malo: en rojo
     help=(f"{numero(total['retraso'], 2)} % de {numero(len(entregas))} pedidos entregados"
           if total["retraso"] is not None else "No hay pedidos entregados con este filtro"),
 )
-# Solo se explica la comparación si existe: sin pedidos el mes anterior, no hay delta
-if anterior["pedidos"]:
-    st.caption(
-        f"Variación: {MESES[mes.month - 1]} {mes.year} frente a {MESES[(mes - 1).month - 1]} {(mes - 1).year} "
-        "(último mes completo frente al anterior)."
-    )
