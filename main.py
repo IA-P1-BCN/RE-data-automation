@@ -22,10 +22,11 @@ ERRORES_MYSQL = {
 
 
 def duracion(segundos):
-    """62.4 -> '1 min 2 s'; 8.3 -> '8,3 s'."""
-    if segundos >= 60:
+    """8.3 -> '8,3 s'; 62.4 -> '1 min 2 s'; 125.9 -> '2 min 6 s'."""
+    if round(segundos, 1) < 60:  # se decide con el valor ya redondeado (59.96 -> '1 min 0 s', no '60,0 s')
         return f"{numero(segundos, 1)} s"
-    return f"{segundos:.1f} s".replace(".", ",")
+    total = round(segundos)  # segundos enteros, redondeados (no truncados)
+    return f"{total // 60} min {total % 60} s"
 
 
 def fallar(mensaje, detalle):
