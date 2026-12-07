@@ -1,5 +1,8 @@
 import html
+import json
 import unicodedata
+from functools import lru_cache
+from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
@@ -482,5 +485,77 @@ def grafico_clientes_recurrentes(df):
         title_y=0.88, title_yanchor="top",  # aire arriba (separa del gráfico anterior)
         title_x=0.5, title_xanchor="center", title_font_size=22,
         font=dict(color=COLOR_TEXTO, size=15), separators=",.",
+    )
+    return fig
+
+
+# GeoJSON de los 27 estados (fuente: click_that_hood, Code for Germany, licencia MIT),
+# simplificado a 2 decimales (~1 km) para que pese menos: 3,4 MB -> 0,9 MB
+RUTA_GEOJSON = Path(__file__).resolve().parent / "data" / "brasil_estados.geojson"
+SUDESTE = ["SP", "RJ", "MG", "ES"]
+
+
+@lru_cache(maxsize=1)
+def _geojson_estados():
+    """Lee el GeoJSON una sola vez (cada feature tiene id = sigla del estado: 'SP', 'RJ'...)."""
+    with open(RUTA_GEOJSON, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def grafico_mapa_estados(df):
+    """Mapa coroplético de Brasil: cada estado coloreado según su facturación
+    (SUM(total_pagado) de clientes_actividad). Los estados sin pedidos salen con 0."""
+    titulo_vacio = "Facturación por estado"
+    if df.empty:
+        return _grafico_vacio(titulo_vacio)
+
+    por_estado = (
+        df.groupby("estado")["total_pagado"].sum()
+        .reindex(list(NOMBRES_ESTADOS), fill_value=0)  # los 27 estados, aunque el filtro deje alguno sin pedidos
+        .reset_index()
+    )
+    total = por_estado["total_pagado"].sum()
+    por_estado["nombre"] = por_estado["estado"].map(NOMBRES_ESTADOS)
+    por_estado["pct"] = _porcentaje(por_estado["total_pagado"], total)
+    por_estado["importe"] = por_estado["total_pagado"].map(_formato_reales)
+
+    # Título con la conclusión: peso del Sudeste (o el estado, si el filtro deja solo uno)
+    con_pedidos = por_estado[por_estado["total_pagado"] > 0]
+    if len(con_pedidos) == 1:
+        fila = con_pedidos.iloc[0]
+        titulo = f"{fila['nombre']}: {_formato_reales(fila['total_pagado'])} de facturación"
+    else:
+        pct_sudeste = por_estado.loc[por_estado["estado"].isin(SUDESTE), "total_pagado"].sum() / total * 100
+        titulo = (
+            f"El Sudeste genera el {pct_sudeste:.0f} % de la facturación"
+            "<br><sup>São Paulo, Rio de Janeiro, Minas Gerais y Espírito Santo"
+            " · más oscuro = más facturación</sup>"
+        )
+
+    # En un mapa el tamaño de cada estado es geográfico, no la facturación: el color es lo único
+    # que la muestra (a diferencia del treemap), por eso aquí sí se usa una escala continua.
+    maximo = por_estado["total_pagado"].max()
+    marcas = [0, maximo / 2, maximo]
+    fig = go.Figure(go.Choropleth(
+        geojson=_geojson_estados(),
+        locations=por_estado["estado"],
+        z=por_estado["total_pagado"],
+        customdata=por_estado[["nombre", "importe", "pct"]],
+        colorscale=[[0, "#e8eef7"], [1, COLOR_PRINCIPAL]],
+        zmin=0, zmax=maximo,
+        marker_line_color="white", marker_line_width=1,
+        hovertemplate="<b>%{customdata[0]}</b><br>%{customdata[1]} · %{customdata[2]}<extra></extra>",
+        colorbar=dict(
+            title=dict(text="Facturación", font=dict(size=14)), thickness=16, len=0.5, x=0.95, y=0.75,
+            tickvals=marcas, ticktext=[_formato_reales(m) for m in marcas], outlinewidth=0,
+        ),
+    ))
+    fig.update_geos(fitbounds="locations", visible=False, projection_type="mercator")
+    # El mapa ocupa todo el ancho y alto disponibles (la barra de color va encima, a la derecha)
+    fig.update_geos(domain=dict(x=[0, 1], y=[0, 1]))
+    fig.update_layout(
+        title=titulo, width=1100, height=950, margin=dict(t=90, l=0, r=0, b=0),
+        title_x=0.5, title_xanchor="center", title_font_size=22,
+        font=dict(color=COLOR_TEXTO, size=14), separators=",.",
     )
     return fig
