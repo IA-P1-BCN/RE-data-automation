@@ -47,7 +47,7 @@ pip install -r requirements.txt
 
    El `.env` está en `.gitignore`: las credenciales no se suben al repositorio.
 
-2. Crea la base de datos vacía en MySQL (con el nombre de `DB_NAME`):
+2. Crea la base de datos vacía en MySQL (con el nombre de `DB_NAME`), desde MySQL Workbench o desde la terminal con `mysql -u root -p` (pide la contraseña de MySQL):
 
    ```sql
    CREATE DATABASE olist;
@@ -55,7 +55,7 @@ pip install -r requirements.txt
 
 ## Carga de los datos de Olist (solo la primera vez)
 
-1. Descarga el dataset de Kaggle y descomprime los CSV en la carpeta `kaggle/` (también está en `.gitignore` por su tamaño).
+1. Descarga el dataset de Kaggle, crea una carpeta `kaggle/` en la raíz del proyecto (al lado de `main.py`) y descomprime ahí los 9 CSV. La carpeta está en `.gitignore` por su tamaño.
 2. Carga las 9 tablas en MySQL desde la raíz del proyecto:
 
    ```bash
