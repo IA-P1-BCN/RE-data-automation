@@ -145,7 +145,10 @@ RE-data-automation/
 │   ├── etl.py               botón "Actualizar datos" (vuelve a ejecutar main.py)
 │   ├── data/
 │   │   └── brasil_estados.geojson   contorno de los 27 estados para el mapa
+│   ├── img/                 capturas de la guía del dashboard
 │   └── README.md            guía del dashboard
+├── docs/
+│   └── presentacion.pdf     presentación del proyecto (9 de diciembre)
 └── .streamlit/config.toml   colores del dashboard
 ```
 
@@ -206,4 +209,4 @@ Proyecto en pareja del bootcamp de IA de F5 (Barcelona):
 - Esra Kesken ([esrakesken](https://github.com/esrakesken))
 - Rita Pereira ([arita-pereira](https://github.com/arita-pereira))
 
-El trabajo se organizó con issues y un tablero Kanban en GitHub; cada cambio entró en `dev` mediante una pull request revisada por la otra persona.
+El trabajo se organizó con issues y un tablero Kanban en GitHub; cada cambio entró en `dev` mediante una pull request revisada por la otra persona. La presentación del proyecto está en [`docs/presentacion.pdf`](docs/presentacion.pdf).
