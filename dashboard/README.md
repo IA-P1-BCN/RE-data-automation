@@ -13,14 +13,16 @@ python main.py                    # genera los CSV en output/ (solo si no existe
 streamlit run dashboard/app.py    # abre el dashboard en http://localhost:8501
 ```
 
-Lánzalo **desde la raíz**: Streamlit lee los colores del dashboard de `.streamlit/config.toml` en la carpeta desde la que se ejecuta. Desde otra carpeta funciona igual, pero con los colores por defecto.
+Lánzalo **desde la raíz**: Streamlit lee `.streamlit/config.toml` en la carpeta desde la que se ejecuta. Ahí están los colores y `address = "localhost"`, que hace que el dashboard solo se abra desde tu ordenador. Desde otra carpeta salen los colores por defecto y **cualquiera en la misma wifi puede abrirlo**.
 
 **Si faltan los CSV**, el dashboard muestra un aviso con los archivos que faltan y no dibuja nada más. Hay dos formas de generarlos:
 
 - Ejecutar `python main.py` en la terminal y recargar la página.
-- Pulsar **Actualizar datos** en la barra lateral. Ejecuta el mismo ETL (unos 8 segundos), y al terminar el dashboard se actualiza solo.
+- Pulsar **Actualizar datos** en la barra lateral, si está activado. Ejecuta el mismo ETL (unos 8 segundos), y al terminar el dashboard se actualiza solo.
 
-El botón también sirve para refrescar los datos cuando cambia la base de datos. Si algo falla (por ejemplo, MySQL apagado o una contraseña incorrecta), debajo del botón aparece el mismo mensaje que daría `python main.py`, con lo que hay que revisar. Los datos anteriores se siguen mostrando.
+**El botón está oculto por defecto.** No tiene login, así que cualquiera que abra el dashboard podría lanzar el ETL. Para usarlo en tu ordenador, pon `ETL_DESDE_DASHBOARD=1` en el `.env` y recarga la página.
+
+El botón también sirve para refrescar los datos cuando cambia la base de datos. Si algo falla (por ejemplo, MySQL apagado o una contraseña incorrecta), debajo del botón aparece el mismo mensaje que daría `python main.py`, con lo que hay que revisar. El detalle técnico se guarda en `logs/etl.log`. Los datos anteriores se siguen mostrando.
 
 ## Filtros
 
@@ -163,4 +165,4 @@ El dashboard solo lee lo que el ETL deja en `output/`, así que el cambio empiez
 3. **Solo si es un dataset nuevo:** además de su `.sql`, añade su clave de grano a `CLAVES_GRANO` en `src/validacion.py`. Sin clave, el ETL se detiene.
 4. Con la columna ya en el CSV, sigue los pasos del caso 1.
 
-Después de cambiar el ETL, el botón **Actualizar datos** de la barra lateral vuelve a generar los CSV sin salir del dashboard.
+Después de cambiar el ETL, el botón **Actualizar datos** de la barra lateral (si está activado) vuelve a generar los CSV sin salir del dashboard.

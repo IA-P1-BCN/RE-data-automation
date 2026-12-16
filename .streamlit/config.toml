@@ -1,3 +1,7 @@
+# Solo accesible desde este ordenador (por defecto, Streamlit escucha en toda la red local)
+[server]
+address = "localhost"
+
 # Tema del dashboard: mismos colores que los gráficos (dashboard/graficos.py)
 [theme]
 primaryColor = "#012169"          # azul oscuro (COLOR_PRINCIPAL): selección, foco, enlaces

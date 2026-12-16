@@ -6,18 +6,22 @@ Termina con código 0 si todo va bien y 1 si algo falla.
 import sys
 import time
 
-from sqlalchemy.exc import DatabaseError
+from sqlalchemy.exc import DBAPIError
 from pandas.errors import DatabaseError as PandasDatabaseError
 
 from src.olist_ETL import ejecutar_etl
 from src.validacion import ValidacionError
 from src.formato import numero
+from src.registro import VER_LOG, registrar_error
 
 # Errores de MySQL con una causa clara y una acción concreta (código de MySQL -> mensaje)
 ERRORES_MYSQL = {
     1045: "Usuario o contraseña incorrectos. Revisa DB_USER y DB_PASSWORD en el .env.",
+    1044: "El usuario no tiene acceso a la base de datos. Revisa DB_NAME y los permisos (GRANT) del README.",
     1049: "La base de datos no existe. Revisa DB_NAME en el .env o carga los datos con scripts/cargar_datos.py.",
+    1142: "El usuario no puede leer una tabla. Revisa los permisos (GRANT) del README y que los datos estén cargados.",
     2003: "MySQL no responde. Comprueba que el servidor está arrancado y que DB_HOST y DB_PORT del .env son correctos.",
+    2005: "No se encuentra el servidor de MySQL. Revisa DB_HOST en el .env.",
 }
 
 
@@ -61,13 +65,15 @@ def main():
         return fallar("Falta configuración. Copia .env.example a .env y completa los valores.", e)
     except FileNotFoundError as e:
         return fallar("No se encuentran las queries. Comprueba que queries/ tiene los archivos .sql.", e)
-    except (DatabaseError, PandasDatabaseError) as e:
+    except (DBAPIError, PandasDatabaseError) as e:
         original = error_original(e) or e
         mensaje = ERRORES_MYSQL.get(
             getattr(original, "errno", 0),  # 0: sin código de MySQL -> mensaje genérico
             "MySQL ha rechazado una query. Revisa el .sql del último 'Extrayendo...'.",
         )
-        return fallar(mensaje, str(original).splitlines()[0])
+        # El texto de MySQL incluye el usuario y el servidor: va al log, no a la pantalla
+        registrar_error(original)
+        return fallar(mensaje, VER_LOG)
 
     filas = sum(len(df) for df in resultados.values())
     print(
