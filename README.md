@@ -18,7 +18,7 @@ dashboard/app.py               KPIs, gráficos (Plotly) y filtros de año y esta
 ## Requisitos
 
 - Python 3.12
-- MySQL 8 (local o remoto) con un usuario que pueda crear tablas
+- MySQL 8 (local o remoto) con un usuario administrador para la carga inicial; el ETL usa [otro de solo lectura](#usuario-de-mysql-para-el-etl)
 - Los CSV de Olist descargados de [Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
 
 ## Instalación
@@ -44,8 +44,9 @@ pip install -r requirements.txt
    | `DB_USER`, `DB_PASSWORD` | usuario y contraseña de MySQL |
    | `DB_HOST`, `DB_PORT` | servidor y puerto (normalmente `localhost` y `3306`) |
    | `DB_NAME` | nombre de la base de datos, por ejemplo `olist` |
+   | `ETL_DESDE_DASHBOARD` | `1` muestra el botón **Actualizar datos** del dashboard; con otro valor o sin ella, está oculto |
 
-   El `.env` está en `.gitignore`: las credenciales no se suben al repositorio.
+   El `.env` está en `.gitignore`: las credenciales no se suben al repositorio. Para la carga inicial, `DB_USER` tiene que ser un usuario que pueda crear tablas; después se cambia por el de solo lectura.
 
 2. Crea la base de datos vacía en MySQL (con el nombre de `DB_NAME`), desde MySQL Workbench o desde la terminal con `mysql -u root -p` (pide la contraseña de MySQL):
 
@@ -54,6 +55,8 @@ pip install -r requirements.txt
    ```
 
 ## Carga de los datos de Olist (solo la primera vez)
+
+> **Atención:** `cargar_datos.py` **borra y reemplaza** las tablas que ya existan con los mismos nombres (`if_exists="replace"`), sin pedir confirmación. Si en la base de datos de `DB_NAME` tienes otra tabla llamada, por ejemplo, `customers` u `orders`, la perderás. Usa una base de datos solo para este proyecto.
 
 1. Descarga el dataset de Kaggle, crea una carpeta `kaggle/` en la raíz del proyecto (al lado de `main.py`) y descomprime ahí los 9 CSV. La carpeta está en `.gitignore` por su tamaño.
 2. Carga las 9 tablas en MySQL desde la raíz del proyecto:
@@ -64,9 +67,32 @@ pip install -r requirements.txt
 
    Crea las tablas `customers`, `orders`, `order_items`, `order_payments`, `order_reviews`, `products`, `sellers`, `geolocation` y `categoria_traduccion`, con las fechas convertidas a tipo fecha.
 
+   Este script necesita más permisos que el ETL: `SELECT`, `INSERT`, `CREATE` y `DROP` sobre la base de datos.
+
+## Usuario de MySQL para el ETL
+
+El ETL solo lee, así que usa un usuario que solo puede leer las 8 tablas que necesita: si alguien consigue sus credenciales, no puede modificar ni borrar nada. Créalo **después de cargar los datos** (las tablas tienen que existir), con un usuario administrador:
+
+```sql
+CREATE USER 'olist_etl'@'localhost' IDENTIFIED BY 'elige_una_contraseña';
+
+GRANT SELECT ON olist.customers            TO 'olist_etl'@'localhost';
+GRANT SELECT ON olist.orders               TO 'olist_etl'@'localhost';
+GRANT SELECT ON olist.order_items          TO 'olist_etl'@'localhost';
+GRANT SELECT ON olist.order_payments       TO 'olist_etl'@'localhost';
+GRANT SELECT ON olist.order_reviews        TO 'olist_etl'@'localhost';
+GRANT SELECT ON olist.products             TO 'olist_etl'@'localhost';
+GRANT SELECT ON olist.sellers              TO 'olist_etl'@'localhost';
+GRANT SELECT ON olist.categoria_traduccion TO 'olist_etl'@'localhost';
+
+SHOW GRANTS FOR 'olist_etl'@'localhost';   -- comprobar
+```
+
+Después, pon ese usuario y su contraseña en `DB_USER` y `DB_PASSWORD` del `.env`. Si MySQL está en otro servidor, cambia `'localhost'` por el equipo desde el que te conectas. Si una consulta nueva usa `geolocation`, añade su `GRANT`.
+
 ## Uso
 
-Los dos comandos se ejecutan desde la raíz del proyecto (`RE-data-automation/`): Streamlit solo lee los colores de `.streamlit/config.toml` desde la carpeta donde se lanza.
+Los dos comandos se ejecutan desde la raíz del proyecto (`RE-data-automation/`): Streamlit solo lee `.streamlit/config.toml` (los colores y el acceso solo desde este ordenador) en la carpeta donde se lanza. Desde otra carpeta, el dashboard queda abierto a toda la red local.
 
 ```bash
 # 1. Ejecutar el pipeline: MySQL → validaciones → output/*.csv
@@ -99,7 +125,7 @@ Listo: 4 CSV en output/ (200.213 filas) en 7,1 s.
 
 ## La automatización
 
-Un solo comando, `python main.py`, rehace todos los datos del dashboard. También se puede lanzar desde el propio dashboard con el botón **Actualizar datos**. Se puede ejecutar tantas veces como haga falta: cada ejecución sobrescribe los CSV, sin duplicar nada.
+Un solo comando, `python main.py`, rehace todos los datos del dashboard. También se puede lanzar desde el propio dashboard con el botón **Actualizar datos**, si se activa con `ETL_DESDE_DASHBOARD=1` en el `.env` (está oculto por defecto porque no tiene login). Se puede ejecutar tantas veces como haga falta: cada ejecución sobrescribe los CSV, sin duplicar nada.
 
 | Pieza | Qué hace |
 |---|---|
@@ -109,15 +135,18 @@ Un solo comando, `python main.py`, rehace todos los datos del dashboard. Tambié
 | `src/validacion.py` | Las validaciones del grano (ver más abajo). Si una falla, se detiene el ETL y no se escribe ningún CSV: `output/` conserva los datos de la última ejecución correcta. |
 | `main.py` | Punto de entrada: muestra el progreso y el tiempo, y traduce los errores esperados en un mensaje con la acción a seguir. Termina con código 0 si todo va bien y 1 si falla, para poder automatizarlo. |
 | `dashboard/app.py` | Lee los CSV una sola vez (caché) y pinta KPIs, gráficos y filtros. Si faltan los CSV, avisa de que hay que ejecutar `python main.py`. |
-| `dashboard/etl.py` | Botón **Actualizar datos** de la barra lateral: lanza el mismo `main.py`, limpia la caché y muestra el resultado (o el error) debajo del botón. |
+| `src/registro.py` | Guarda el detalle técnico de los errores en `logs/etl.log`, que no se sube a Git: puede incluir el usuario y el servidor de MySQL. |
+| `dashboard/etl.py` | Botón **Actualizar datos** de la barra lateral (oculto por defecto): lanza el mismo `main.py`, limpia la caché y muestra el resultado (o el error) debajo del botón. |
 
-Errores que explica `main.py`:
+Errores que explica `main.py` (en los de MySQL, el detalle técnico queda en `logs/etl.log`):
 
 | Problema | Mensaje |
 |---|---|
 | Falta una variable en el `.env` | Copia `.env.example` a `.env` y completa los valores |
 | Contraseña incorrecta (MySQL 1045) | Revisa `DB_USER` y `DB_PASSWORD` |
 | MySQL no responde (2003) | Comprueba que el servidor está arrancado, `DB_HOST` y `DB_PORT` |
+| No se encuentra el servidor (2005) | Revisa `DB_HOST` |
+| Faltan permisos (1044, 1142) | Revisa los `GRANT` del usuario |
 | La base de datos no existe (1049) | Revisa `DB_NAME` o carga los datos |
 | Faltan los `.sql` | Comprueba que `queries/` tiene los archivos |
 | Falla una validación | No se ha guardado ningún CSV |
@@ -134,10 +163,12 @@ RE-data-automation/
 │   ├── config.py            conexión a MySQL a partir del .env
 │   ├── olist_ETL.py         extracción, validación y exportación
 │   ├── validacion.py        validaciones del grano
+│   ├── registro.py          detalle de los errores en logs/etl.log
 │   └── formato.py           números en formato español (1.234,56)
 ├── scripts/
 │   └── cargar_datos.py      carga inicial de los CSV de Kaggle en MySQL
 ├── output/                  CSV generados por el ETL (no se suben a git)
+├── logs/                    detalle de los errores (se crea solo, no se sube a git)
 ├── dashboard/
 │   ├── app.py               dashboard de Streamlit
 │   ├── graficos.py          funciones de los gráficos (DataFrame → figura)
@@ -149,7 +180,7 @@ RE-data-automation/
 │   └── README.md            guía del dashboard
 ├── docs/
 │   └── presentacion.pdf     presentación del proyecto (9 de diciembre)
-└── .streamlit/config.toml   colores del dashboard
+└── .streamlit/config.toml   colores del dashboard y acceso solo local
 ```
 
 ## Grano y KPIs

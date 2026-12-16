@@ -15,5 +15,8 @@ kaggle/
 # CSV generados por el ETL
 output/*.csv
 
+# Detalle de los errores del ETL (puede incluir usuario y servidor de MySQL)
+logs/
+
 # Mac
 .DS_Store
